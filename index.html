@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IPARK V.O.S - Voice Of Safety</title>
+<link rel="icon" href="logo.png">
+<style>
+  :root { --size: 64px; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: #0E1116; color: #fff; font-family: 'Malgun Gothic', '맑은 고딕', 'Noto Sans KR', 'Microsoft YaHei', 'Myanmar Text', 'Leelawadee UI', sans-serif;
+    display: flex; flex-direction: column; overflow: hidden; }
+  #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: #1C222B; }
+  body.hide #bar { display: none; }
+  button, select, a.btn { font: inherit; font-size: 15px; min-height: 44px; padding: 0 16px; border-radius: 10px;
+    border: 1px solid #3A4350; background: #262D38; color: #fff; cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #FFC53D; outline-offset: 2px; }
+  #start { background: #F01528; border-color: #F01528; font-weight: 700; min-width: 120px; justify-content: center; }
+  #start.on { background: #3A4350; border-color: #3A4350; }
+  #ptt { display: none; background: #FFC53D; color: #14181F; border-color: #FFC53D; font-weight: 700; }
+  body.pttmode #ptt { display: inline-flex; }
+  #ptt.down { background: #fff; }
+  label { font-size: 13px; color: #A9B3C1; display: flex; align-items: center; gap: 6px; min-height: 44px; }
+  label.rec input { width: 20px; height: 20px; }
+  label.rec.on { color: #FF8A80; font-weight: 700; }
+  #meter { width: 120px; height: 10px; background: #0E1116; border-radius: 5px; overflow: hidden; position: relative; }
+  #lvl { height: 100%; width: 0; background: #4ADE80; display: block; }
+  #thrMark { position: absolute; top: 0; bottom: 0; width: 2px; background: #FFC53D; }
+  #status { margin-left: auto; font-size: 14px; color: #A9B3C1; }
+  #status.live { color: #4ADE80; } #status.err { color: #FF8A80; }
+  #stage { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.35em;
+    padding: 4vh 5vw 6vh; font-size: var(--size); line-height: 1.35; font-weight: 700; word-break: keep-all; }
+  .line { color: #6B7686; font-size: 0.6em; font-weight: 500; }
+  .line.now { color: #fff; font-size: 1em; font-weight: 700; }
+  .line.now.partial { color: #FFE08A; }
+  #hint { color: #A9B3C1; font-size: 22px; font-weight: 400; line-height: 1.7; margin: auto; text-align: center; max-width: 900px; }
+  #hint img { display: block; width: min(560px, 80vw); margin: 0 auto 28px; background: #fff; border-radius: 16px; padding: 14px 22px; }
+  #hint ol { text-align: left; display: inline-block; margin: 12px 0 0; padding-left: 1.4em; }
+  #stage:has(#hint) { justify-content: center; }
+  #brand { display: inline-flex; align-items: center; gap: 10px; margin-right: 6px; }
+  #brand img { height: 36px; width: 36px; border-radius: 6px; background: #fff; padding: 3px; }
+  #brand span { display: flex; flex-direction: column; line-height: 1.15; }
+  #brand b { font-size: 17px; letter-spacing: .04em; color: #fff; }
+  #brand small { font-size: 11px; letter-spacing: .08em; color: #A9B3C1; }
+  /* 번역 언어가 있을 때: 위에 한국어(작게), 아래에 언어별 칸(크게) */
+  #stage { min-height: 0; }
+  #stage.multi { justify-content: flex-start; gap: 2vh; padding: 2.5vh 2.5vw 3vh; }
+  .ko { font-size: 0.5em; color: #C9D2DE; font-weight: 500; min-height: 1.4em; flex: none; }
+  .ko.partial { color: #FFE08A; }
+  .grid { flex: 1; min-height: 0; display: grid; gap: 2vh 2vw; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
+  .grid.n1 { grid-template-columns: 1fr; }
+  .cell { background: #161B23; border: 1px solid #2A313C; border-radius: 16px; padding: 1.6vh 1.6vw; display: flex;
+    flex-direction: column; justify-content: flex-end; gap: 0.25em; overflow: hidden; word-break: normal; overflow-wrap: anywhere; }
+  .cell .lang { font-size: 18px; line-height: 1.2; color: #FF6B76; font-weight: 700; margin-bottom: auto; }
+  .cell .prev { font-size: 0.4em; color: #6B7686; font-weight: 500; }
+  .cell .cur { font-size: 0.72em; line-height: 1.3; }
+  .cell.wait .cur { color: #6B7686; }
+</style>
+</head>
+<body>
+<div id="bar">
+  <span id="brand"><img src="logo.png" alt="IPARK 현대산업개발"><span><b>IPARK V.O.S</b><small>Voice Of Safety</small></span></span>
+  <button id="start" disabled>시작</button>
+  <button id="ptt">누르고 말하기</button>
+  <label>방식
+    <select id="mode">
+      <option value="auto">자동 감지</option>
+      <option value="ptt">누르고 말하기 (소음 심할 때)</option>
+    </select>
+  </label>
+  <label>마이크 <span id="meter"><span id="lvl"></span><span id="thrMark"></span></span></label>
+  <label>감도 <input id="thr" type="range" min="5" max="100" value="20" aria-label="음성 감지 감도"></label>
+  <button id="minus" aria-label="글자 작게">가−</button>
+  <button id="plus" aria-label="글자 크게">가+</button>
+  <button id="full">전체 화면</button>
+  <label class="rec" id="recLabel"><input id="rec" type="checkbox"> 학습용 녹음 저장</label>
+  <a class="btn" id="reviewLink" href="/review" target="_blank" rel="noopener">교정 화면</a>
+  <span id="status">준비 중…</span>
+</div>
+<div id="stage" aria-live="polite">
+  <div id="hint"><img src="vos_logo.png" alt="IPARK V.O.S - Voice of Safety">엔진에 연결하는 중…</div>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+// 이 화면은 두 곳에서 열린다: (1) PC 안의 엔진 주소(127.0.0.1)  (2) 홈페이지. 어느 쪽이든 음성·번역 처리는 이 PC의 엔진이 한다.
+const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname);
+const ENGINE = LOCAL ? '' : 'http://127.0.0.1:3000';
+const ENGINE_WS = LOCAL ? `ws://${location.host}` : 'ws://127.0.0.1:3000';
+$('reviewLink').href = ENGINE + '/review';
+const stage = $('stage'), statusEl = $('status');
+function hintBox(html) { const h = document.createElement('div'); h.id = 'hint'; const im = document.createElement('img'); im.src = 'vos_logo.png'; im.alt = 'IPARK V.O.S - Voice of Safety';
+  const t = document.createElement('div'); t.innerHTML = html; h.append(im, t); return h; }
+const OFF_GUIDE = '이 PC에서 V.O.S 엔진이 실행되고 있지 않습니다.<ol><li>PC의 <b>IPARK V.O.S 시작</b>을 실행합니다.</li><li>브라우저가 로컬 네트워크 접근을 물으면 <b>허용</b>을 누릅니다.</li><li>오른쪽 위에 “준비됨”이 뜨면 <b>시작</b>을 누릅니다.</li></ol>';
+let engineOff = false;
+let ws = null, ctx = null, stream = null, node = null, running = false, engineReady = false;
+let lines = [];              // {id, text, final}
+const MAX_LINES = 4;
+let size = 64;
+try { size = Number(localStorage.getItem('size')) || 64; $('thr').value = localStorage.getItem('thr') || 20;
+      $('mode').value = localStorage.getItem('mode') || 'auto'; $('rec').checked = localStorage.getItem('rec') === '1'; } catch (e) {}
+function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function setSize(v) { size = Math.max(28, Math.min(160, v)); document.documentElement.style.setProperty('--size', size + 'px'); save('size', size); }
+setSize(size);
+function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ''; }
+function applyMode() { document.body.classList.toggle('pttmode', $('mode').value === 'ptt'); save('mode', $('mode').value); }
+applyMode();
+function applyRec() { $('recLabel').classList.toggle('on', $('rec').checked); save('rec', $('rec').checked ? '1' : '0');
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'save', on: $('rec').checked })); }
+applyRec();
+function thr() { return Number($('thr').value) / 1000; }   // 0.005 ~ 0.1
+function drawThr() { $('thrMark').style.left = Math.min(100, thr() * 1000) + '%'; }
+drawThr();
+
+let langs = [];              // [{code, name}] 번역 언어. 비어 있으면 한국어 자막만 표시
+function el(cls, text) { const d = document.createElement('div'); d.className = cls; if (text !== undefined) d.textContent = text; return d; }
+function renderMulti(show) {
+  const cur = show[show.length - 1];
+  stage.appendChild(el('ko' + (cur.final ? '' : ' partial'), cur.text));
+  const grid = el('grid' + (langs.length === 1 ? ' n1' : ''));
+  const done = lines.filter(l => l.final && l.tr);
+  const last = done[done.length - 1], prev = done[done.length - 2];
+  const lastFinal = [...lines].reverse().find(l => l.final);
+  const waiting = lastFinal && !lastFinal.tr;        // 최신 문장의 번역이 아직 안 온 상태
+  langs.forEach((L) => {
+    const cell = el('cell' + (waiting ? ' wait' : ''));
+    cell.lang = L.code;
+    cell.appendChild(el('lang', L.name));
+    if (prev && prev.tr[L.code]) cell.appendChild(el('prev', prev.tr[L.code]));
+    cell.appendChild(el('cur', last && last.tr[L.code] ? last.tr[L.code] : '…'));
+    grid.appendChild(cell);
+  });
+  stage.appendChild(grid);
+}
+function render() {
+  const show = lines.filter(l => l.text).slice(-MAX_LINES);
+  stage.textContent = '';
+  stage.classList.toggle('multi', langs.length > 0 && show.length > 0);
+  if (!show.length) { stage.appendChild(hintBox(engineOff ? OFF_GUIDE : running ? '듣는 중…' : engineReady ? '[시작]을 누르고 말하면 자막이 표시됩니다.<br>H 키: 위 메뉴 숨기기/보이기 · 스페이스: 누르고 말하기' : '엔진을 준비하는 중…')); return; }
+  if (langs.length) { renderMulti(show); return; }
+  show.forEach((l, i) => {
+    const d = document.createElement('div');
+    d.className = 'line' + (i === show.length - 1 ? ' now' : '') + (l.final ? '' : ' partial');
+    d.textContent = l.text; stage.appendChild(d);
+  });
+}
+function lineOf(id) { let l = lines.find(x => x.id === id && !x.final); if (!l) { l = { id, text: '', final: false }; lines.push(l); } return l; }
+function onServer(m) {
+  if (m.t === 'ready') { setStatus('듣는 중', 'live'); applyRec(); }
+  else if (m.t === 'partial') { lineOf(m.id).text = m.text; render(); }
+  else if (m.t === 'final') {
+    const l = lineOf(m.id); l.text = m.text; l.final = true;
+    const at = lines.indexOf(l);
+    lines = lines.filter((x, i) => x.final || i > at);   // 앞쪽에 남은 미확정 줄 정리
+    if (lines.length > 50) lines = lines.slice(-20);
+    render();
+  }
+  else if (m.t === 'tr') { const l = [...lines].reverse().find(x => x.id === m.id && x.final); if (l) { l.tr = m.tr; render(); } }
+  else if (m.t === 'drop') { lines = lines.filter(x => !(x.id === m.id && !x.final)); render(); }
+  else if (m.t === 'error') setStatus(m.msg, 'err');
+}
+
+// ---- 마이크 → 16kHz PCM16 → 이 PC의 전사 엔진 ----
+const WORKLET = `class Cap extends AudioWorkletProcessor { process(inputs) { const c = inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } } registerProcessor('cap', Cap);`;
+const CHUNK = 1600;          // 0.1초
+let buf = new Float32Array(CHUNK), fill = 0;
+let speaking = false, lastVoice = 0, turnStart = 0, pre = [], pttDown = false;
+const SILENCE_MS = 700, MAX_TURN_MS = 12000, PRE_CHUNKS = 3;
+
+function toPcm(f) { const o = new Int16Array(f.length); for (let i = 0; i < f.length; i++) { const s = Math.max(-1, Math.min(1, f[i])); o[i] = s < 0 ? s * 0x8000 : s * 0x7FFF; } return o.buffer; }
+function sendAudio(pcm) { if (ws && ws.readyState === 1) ws.send(pcm); }
+function commit() { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ t: 'commit' })); }
+
+function onChunk(f) {
+  let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
+  const rms = Math.sqrt(sum / f.length);
+  $('lvl').style.width = Math.min(100, rms * 1000) + '%';
+  const pcm = toPcm(f), now = performance.now();
+  if ($('mode').value === 'ptt') {
+    if (pttDown) { if (!speaking) { speaking = true; pre.forEach(sendAudio); pre = []; } sendAudio(pcm); }
+    else { if (speaking) { speaking = false; commit(); } pre.push(pcm); if (pre.length > PRE_CHUNKS) pre.shift(); }
+    return;
+  }
+  const voiced = rms > thr();
+  if (voiced) lastVoice = now;
+  if (!speaking) {
+    if (voiced) { speaking = true; turnStart = now; pre.forEach(sendAudio); pre = []; sendAudio(pcm); }
+    else { pre.push(pcm); if (pre.length > PRE_CHUNKS) pre.shift(); }
+  } else {
+    sendAudio(pcm);
+    if (now - lastVoice > SILENCE_MS) { speaking = false; commit(); }
+    else if (now - turnStart > MAX_TURN_MS) { commit(); turnStart = now; }
+  }
+}
+
+async function start() {
+  try {
+    setStatus('연결 중…');
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    ctx = new AudioContext({ sampleRate: 16000 });
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+    node = new AudioWorkletNode(ctx, 'cap');
+    node.port.onmessage = (e) => {
+      const d = e.data; let off = 0;
+      while (off < d.length) {
+        const n = Math.min(CHUNK - fill, d.length - off);
+        buf.set(d.subarray(off, off + n), fill); fill += n; off += n;
+        if (fill === CHUNK) { onChunk(buf); buf = new Float32Array(CHUNK); fill = 0; }
+      }
+    };
+    ctx.createMediaStreamSource(stream).connect(node);
+    node.connect(ctx.destination);   // 출력은 무음. 처리 유지를 위해 연결만 한다.
+    ws = new WebSocket(`${ENGINE_WS}/audio`); ws.binaryType = 'arraybuffer';
+    ws.onmessage = (e) => { try { onServer(JSON.parse(e.data)); } catch (err) {} };
+    ws.onclose = () => { if (running) { stop(); if (!statusEl.classList.contains('err')) setStatus('연결이 끊겼습니다. [시작]을 다시 누르세요.', 'err'); } };
+    running = true; speaking = false; pre = [];
+    $('start').textContent = '정지'; $('start').classList.add('on'); render();
+  } catch (e) {
+    setStatus(e.name === 'NotAllowedError' ? '마이크 권한을 허용해 주세요.' : '시작 실패: ' + e.message, 'err'); stop();
+  }
+}
+function stop() {
+  running = false;
+  if (speaking) commit(); speaking = false;
+  const w = ws; ws = null;
+  if (w) { w.onclose = null; setTimeout(() => { try { w.close(); } catch (e) {} }, 4000); } // 마지막 문장 수신 대기
+  try { if (node) node.disconnect(); if (ctx) ctx.close(); if (stream) stream.getTracks().forEach(t => t.stop()); } catch (e) {}
+  node = ctx = stream = null; $('lvl').style.width = '0';
+  $('start').textContent = '시작'; $('start').classList.remove('on');
+  if (!statusEl.classList.contains('err')) setStatus('정지됨');
+}
+
+$('start').onclick = () => running ? stop() : start();
+$('mode').onchange = applyMode;
+$('rec').onchange = applyRec;
+$('thr').oninput = () => { drawThr(); save('thr', $('thr').value); };
+$('minus').onclick = () => setSize(size - 8);
+$('plus').onclick = () => setSize(size + 8);
+$('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+function setPtt(v) { pttDown = v; $('ptt').classList.toggle('down', v); }
+$('ptt').onpointerdown = () => setPtt(true);
+$('ptt').onpointerup = $('ptt').onpointerleave = () => setPtt(false);
+addEventListener('keydown', (e) => {
+  if (['SELECT', 'INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+  if (e.code === 'Space' && $('mode').value === 'ptt') { e.preventDefault(); if (!e.repeat) setPtt(true); }
+  if (e.key === 'h' || e.key === 'H' || e.key === 'ㅗ') document.body.classList.toggle('hide');
+});
+addEventListener('keyup', (e) => { if (e.code === 'Space') setPtt(false); });
+
+async function poll() {
+  try {
+    const c = await (await fetch(ENGINE + '/config', { cache: 'no-store' })).json();
+    if (engineOff) { engineOff = false; render(); }
+    if (c.error) { setStatus(c.error, 'err'); return; }
+    if (c.ready) {
+      engineReady = true; $('start').disabled = false; if (!running) render();
+      langs = c.langs || [];
+      if (c.trError) { setStatus(c.trError, 'err'); return; }
+      if (!running) setStatus(`준비됨 · ${c.model} · 5초 음성 처리 ${c.speed}초 · 용어 ${c.keywords}개` + (langs.length ? ` · 번역 ${langs.map(l => l.name).join(', ')}` : ' · 번역 없음'));
+      return;
+    }
+    setStatus(c.stage);
+  } catch (e) { setStatus('V.O.S 엔진이 꺼져 있습니다.', 'err'); if (!engineOff) { engineOff = true; engineReady = false; $('start').disabled = true; if (!running) render(); } }
+  setTimeout(poll, engineOff ? 3000 : 1500);
+}
+poll();
+</script>
+</body>
+</html>
+
+
+
+
+
