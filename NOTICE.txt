@@ -1,0 +1,23 @@
+IPARK V.O.S (Voice Of Safety) - 홈페이지에 포함된 공개 소프트웨어·모델·자료 고지
+
+이 홈페이지는 접속한 기기의 브라우저 안에서 음성인식을 실행합니다. 아래 공개 자료를 원본 그대로 포함합니다.
+(큰 파일은 저장소 파일 크기 제한 때문에 .part0, .part1 … 조각으로 나누어 두었으며 내용은 원본과 같습니다.)
+
+1. 음성인식 모델 Whisper (OpenAI)
+   - models/whisper-small : openai/whisper-small 의 ONNX 변환본
+       encoder_model_fp16.onnx            <- huggingface.co/onnx-community/whisper-small
+       decoder_model_merged_q4f16.onnx    <- huggingface.co/Xenova/whisper-small
+   - models/whisper-base  : openai/whisper-base 의 ONNX 변환본 <- huggingface.co/onnx-community/whisper-base
+   - 라이선스: Apache License 2.0 (Hugging Face 모델 카드 표기 기준, 2026-12-28 확인)
+   - 현장 음성으로 추가 학습한 모델이 아닙니다. 공개 모델 그대로입니다.
+
+2. 실행 라이브러리
+   - lib/transformers.min.js : @huggingface/transformers 4.3.2 (Apache License 2.0)
+   - lib/ort-wasm-simd-threaded*.mjs / *.wasm : onnxruntime-web 1.31.0-dev.20260914-8d85527a0 (Microsoft, MIT License)
+
+3. 자가 점검용 음성 selftest.wav
+   - Zeroth-Korean 말뭉치 시험 자료 중 1개 문장("한 잔의 커피가 소비자에게 전해지기 위해선 여러 차례의 공정을 거쳐야 한다")
+   - 출처: Zeroth 프로젝트 (Lucas Jo, Atlas Guide Inc. / Wonkyum Lee, Gridspace Inc.), https://www.openslr.org/40/ , https://github.com/goodatlas/zeroth
+   - 라이선스: CC BY 4.0. 16kHz 단일 채널 WAV 로 형식만 바꾸었습니다.
+
+이 저장소에는 현장 녹음, 전사문, 근로자 정보가 들어 있지 않습니다.

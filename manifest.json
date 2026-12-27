@@ -1,0 +1,100 @@
+{
+ "models": [
+  {
+   "id": "whisper-small",
+   "name": "표준 (정확)",
+   "short": "표준 모델",
+   "variants": {
+    "webgpu": {
+     "dtype": {
+      "encoder_model": "fp16",
+      "decoder_model_merged": "q4f16"
+     },
+     "bytes": 322443779,
+     "files": [
+      "onnx/encoder_model_fp16.onnx",
+      "onnx/decoder_model_merged_q4f16.onnx"
+     ],
+     "f16": true
+    }
+   }
+  },
+  {
+   "id": "whisper-base",
+   "name": "가벼움 (빠름·정확도 낮음)",
+   "short": "가벼운 모델",
+   "variants": {
+    "webgpu": {
+     "dtype": {
+      "encoder_model": "fp16",
+      "decoder_model_merged": "fp16"
+     },
+     "bytes": 146060430,
+     "files": [
+      "onnx/encoder_model_fp16.onnx",
+      "onnx/decoder_model_merged_fp16.onnx"
+     ],
+     "f16": true
+    },
+    "wasm": {
+     "dtype": {
+      "encoder_model": "q8",
+      "decoder_model_merged": "q8"
+     },
+     "bytes": 76894629,
+     "files": [
+      "onnx/encoder_model_quantized.onnx",
+      "onnx/decoder_model_merged_quantized.onnx"
+     ],
+     "f16": false
+    }
+   }
+  }
+ ],
+ "mobileDefault": "whisper-base",
+ "files": {
+  "lib/ort-wasm-simd-threaded.asyncify.wasm": {
+   "size": 26861777,
+   "parts": 2,
+   "type": "application/wasm"
+  },
+  "models/whisper-small/onnx/encoder_model_fp16.onnx": {
+   "size": 176607756,
+   "parts": 9,
+   "type": "application/octet-stream"
+  },
+  "models/whisper-small/onnx/decoder_model_merged_q4f16.onnx": {
+   "size": 145836023,
+   "parts": 7,
+   "type": "application/octet-stream"
+  },
+  "models/whisper-base/onnx/encoder_model_fp16.onnx": {
+   "size": 41332612,
+   "parts": 2,
+   "type": "application/octet-stream"
+  },
+  "models/whisper-base/onnx/decoder_model_merged_fp16.onnx": {
+   "size": 104727818,
+   "parts": 5,
+   "type": "application/octet-stream"
+  },
+  "models/whisper-base/onnx/encoder_model_quantized.onnx": {
+   "size": 23201314,
+   "parts": 2,
+   "type": "application/octet-stream"
+  },
+  "models/whisper-base/onnx/decoder_model_merged_quantized.onnx": {
+   "size": 53693315,
+   "parts": 3,
+   "type": "application/octet-stream"
+  }
+ },
+ "selftest": {
+  "file": "selftest.wav",
+  "expect": [
+   "커피",
+   "소비자",
+   "공정"
+  ]
+ }
+}
