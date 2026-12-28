@@ -11,7 +11,8 @@
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body { height: 100dvh; background: #0E1116; color: #fff; font-family: 'Malgun Gothic', '맑은 고딕', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Microsoft YaHei', 'Myanmar Text', 'Leelawadee UI', sans-serif;
-    display: flex; flex-direction: column; overflow: hidden; }
+    display: flex; flex-direction: column; overflow: hidden;
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }   /* 휴대폰을 눕혀도 화면 모서리·카메라 자리에 글이 가리지 않게 */
   #bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 10px 16px; background: #1C222B; }
   body.hide #bar { display: none; }
   button, select, a.btn { font: inherit; font-size: 15px; min-height: 44px; padding: 0 16px; border-radius: 10px;
@@ -67,11 +68,34 @@
   .grid { flex: 1; min-height: 0; display: grid; gap: 2vh 2vw; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-auto-rows: minmax(0, 1fr); }
   .grid.n1 { grid-template-columns: 1fr; }
   .cell { background: #161B23; border: 1px solid #2A313C; border-radius: 16px; padding: 1.6vh 1.6vw; display: flex;
-    flex-direction: column; justify-content: flex-end; gap: 0.25em; overflow: hidden; word-break: normal; overflow-wrap: anywhere; }
+    flex-direction: column; justify-content: flex-start; gap: 0.25em; overflow: hidden; word-break: normal; overflow-wrap: anywhere; }
   .cell .lang { font-size: 18px; line-height: 1.2; color: #FF6B76; font-weight: 700; margin-bottom: auto; }
   .cell .prev { font-size: 0.4em; color: #6B7686; font-weight: 500; }
   .cell .cur { font-size: 0.72em; line-height: 1.3; }
-  .cell.wait .cur { color: #6B7686; }
+  .cell .cur.none { color: #6B7686; }
+  /* 언어 이름 아래 빈 공간이 번역문을 아래로 밀어 준다. 글이 칸보다 길면 앞부분부터 보인다. */
+  /* 새 문장을 번역하는 중: 지금 보이는 번역은 그대로 두고 언어 이름 옆에 점만 깜빡인다 */
+  .cell .lang i { display: none; width: .6em; height: .6em; margin-left: .5em; border-radius: 50%; background: #FFE08A; vertical-align: middle; animation: vosBlink 1s infinite; }
+  .cell.wait .lang i { display: inline-block; }
+  @keyframes vosBlink { 50% { opacity: .15; } }
+  @media (prefers-reduced-motion: reduce) { .cell .lang i { animation: none; } }
+  .ko .busy { color: #FFE08A; font-size: .8em; margin-left: .5em; white-space: nowrap; }
+  /* 번역 언어 선택 창 */
+  dialog { background: #1C222B; color: #fff; border: 1px solid #3A4350; border-radius: 16px; padding: 20px; width: min(440px, 92vw); max-height: 90dvh; overflow-y: auto; }
+  dialog::backdrop { background: rgba(0, 0, 0, .6); }
+  dialog h2 { margin: 0 0 6px; font-size: 19px; }
+  dialog p { margin: 0 0 12px; font-size: 14px; color: #A9B3C1; line-height: 1.5; }
+  dialog p.err { color: #FF8A80; margin: 12px 0 0; }
+  .langs { display: grid; gap: 8px; }
+  .langs label { min-height: 48px; padding: 0 14px; border: 1px solid #3A4350; border-radius: 10px; font-size: 16px; color: #fff; gap: 12px; cursor: pointer; }
+  .langs label small { color: #A9B3C1; margin-left: auto; font-size: 13px; }
+  .langs input { width: 22px; height: 22px; accent-color: #F01528; flex: none; }
+  .langs label:has(input:checked) { border-color: #F01528; background: #2A1A1F; }
+  .langs label:has(input:disabled) { opacity: .5; cursor: default; }
+  .dlgBtns { display: flex; gap: 10px; margin-top: 16px; justify-content: flex-end; }
+  .dlgBtns .ok { background: #F01528; border-color: #F01528; font-weight: 700; }
+  #hint .trline { font-size: .86em; color: #C9D2DE; margin-top: 14px; }
+  #hint .trline button { min-height: 36px; padding: 0 12px; font-size: 14px; margin-left: 8px; vertical-align: middle; }
   /* 실행 방식에 따라 보이는 메뉴 */
   #more { display: contents; }
   #moreBtn { display: none; }
@@ -93,6 +117,16 @@
     .choice b { font-size: 18px; } .choice span { font-size: 14px; }
     #stage { padding: 2vh 5vw 4vh; }
     button, select, a.btn { font-size: 14px; padding: 0 12px; }
+    .cell { padding: 10px 12px; border-radius: 12px; }
+    .cell .lang { font-size: 13px; }
+  }
+  /* 세로로 든 휴대폰: 언어를 위아래로 한 줄씩 쌓는다 */
+  @media (max-width: 760px) and (orientation: portrait) {
+    #stage.multi { gap: 10px; padding: 10px 12px 14px; }
+    .grid { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .cell .prev { display: none; }
+    .cell .cur { font-size: 0.8em; }
+    .ko { font-size: 0.56em; }
   }
 </style>
 </head>
@@ -110,6 +144,7 @@
       </select>
     </label>
     <label class="only-device">모델 <select id="model" aria-label="음성인식 모델"></select></label>
+    <button id="trBtn" class="only-device" title="번역해서 함께 표시할 언어를 고릅니다.">번역 언어</button>
     <label>방식
       <select id="mode">
         <option value="auto">자동 감지</option>
@@ -132,14 +167,21 @@
 <div id="stage" aria-live="polite">
   <div id="hint"><img src="vos_logo.png" alt="IPARK V.O.S - Voice of Safety">준비 중…</div>
 </div>
+<dialog id="trDlg" aria-labelledby="trTitle">
+  <h2 id="trTitle">번역 언어</h2>
+  <p id="trDesc"></p>
+  <div class="langs" id="trList"></div>
+  <p id="trWarn" class="err" hidden></p>
+  <div class="dlgBtns"><button id="trCancel">취소</button><button id="trOk" class="ok">적용</button></div>
+</dialog>
 <script>
-const VER = '2026-12-28c';
+const VER = '2026-12-28e';
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 // 이 화면은 두 곳에서 열린다: (1) PC 안의 엔진 주소(127.0.0.1)  (2) 홈페이지.
 // 홈페이지에서는 두 가지 방식으로 쓴다.
-//   device : 접속한 기기(휴대폰·PC)의 브라우저가 직접 음성인식을 한다. 설치가 필요 없다. 한국어 자막만 표시.
-//   engine : 같은 PC에서 실행 중인 V.O.S 엔진에 연결한다. 번역 자막까지 표시.
+//   device : 접속한 기기(휴대폰·PC)의 브라우저가 직접 음성인식과 번역을 한다. 설치가 필요 없다.
+//   engine : 같은 PC에서 실행 중인 V.O.S 엔진에 연결한다. 더 큰 음성인식 모델을 쓴다.
 const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname) && !QS.has('site');
 const ENGINE = LOCAL ? '' : 'http://127.0.0.1:3000';
 const ENGINE_WS = LOCAL ? `ws://${location.host}` : 'ws://127.0.0.1:3000';
@@ -188,17 +230,23 @@ const TO_DEVICE = LOCAL ? '' : '<div class="sub">엔진 없이 쓰려면 <button
 const OFF_GUIDE = '이 PC에서 V.O.S 엔진이 실행되고 있지 않습니다.<ol><li>PC의 <b>IPARK V.O.S 시작</b>을 실행합니다.</li><li>브라우저가 로컬 네트워크 접근을 물으면 <b>허용</b>을 누릅니다.</li><li>오른쪽 위에 “준비됨”이 뜨면 <b>시작</b>을 누릅니다.</li></ol>' + (LOCAL ? '' : '<br>허용 창이 보이지 않으면 <a href="http://127.0.0.1:3000">엔진 화면 바로 열기</a>') + TO_DEVICE;
 const DIRECT = '<br>연결되지 않으면 <a href="http://127.0.0.1:3000">엔진 화면 바로 열기</a>를 누르세요. (같은 화면, 허용 절차 없음)';
 const WAIT = LOCAL ? '엔진을 준비하는 중…' : '이 PC의 V.O.S 엔진에 연결하는 중…<br>브라우저가 <b>로컬 네트워크 접근</b> 허용을 물으면 <b>허용</b>을 누르세요.' + DIRECT;
-const READY = '[시작]을 누르고 말하면 자막이 표시됩니다.' + (MOBILE ? '' : '<br>H 키: 위 메뉴 숨기기/보이기 · 스페이스: 누르고 말하기');
-const DEV_NOTE = `<div class="note">음성은 이 기기 안에서만 처리되며 밖으로 전송되지 않습니다.<br>이 방식은 한국어 자막만 표시합니다. 번역 자막은 PC 엔진 연결 방식에서 표시됩니다.<br>v${VER}</div>`;
+const READY = '[시작]을 누르고 말하면 자막이 표시됩니다.' + (MOBILE ? '<br><button class="big" data-act="start">시작</button>' : '<br>H 키: 위 메뉴 숨기기/보이기 · 스페이스: 누르고 말하기');
+const DEV_NOTE = `<div class="note">음성과 자막은 이 기기 안에서만 처리되며 밖으로 전송되지 않습니다.<br>번역은 기계 번역이라 틀릴 수 있습니다. 중요한 지시는 통역이나 그림으로 다시 확인해 주세요.<br>v${VER}</div>`;
 const CHOOSE = '<b style="color:#fff">사용 방식을 고르세요.</b><div class="choices">'
-  + '<button class="choice main" data-act="device"><b>이 기기에서 바로 사용</b><span>설치 없이 한국어 자막을 표시합니다. 처음 한 번 음성인식 모델을 내려받습니다.</span></button>'
-  + '<button class="choice" data-act="engine"><b>PC 엔진에 연결</b><span>번역 자막까지 표시합니다. 이 PC에서 ‘IPARK V.O.S 시작’을 실행해 둔 경우에 씁니다.</span></button></div>';
+  + '<button class="choice main" data-act="device"><b>이 기기에서 바로 사용</b><span>설치 없이 한국어 자막과 번역 자막을 표시합니다. 처음 한 번 모델을 내려받습니다.</span></button>'
+  + '<button class="choice" data-act="engine"><b>PC 엔진에 연결</b><span>이 PC에서 ‘IPARK V.O.S 시작’을 실행해 둔 경우에 씁니다. 더 정확한 음성인식 모델로 자막과 번역을 표시합니다.</span></button></div>';
 function idleHtml() {
   if (running) return '듣는 중…';
   if (!runMode) return CHOOSE;
   if (runMode === 'engine') return engineOff ? OFF_GUIDE : engineReady ? READY : WAIT;
-  const note = (dev.note ? `<div class="note">${esc(dev.note)}</div>` : '') + DEV_NOTE;
-  if (dev.state === 'ask') return `이 기기에서 음성인식을 실행합니다.<br>처음 한 번 음성인식 모델(약 ${mb(dev.bytes)}MB)을 내려받습니다.${MOBILE ? '<br>와이파이 연결을 권장합니다.' : ''}<br><button class="big" data-act="download">내려받고 준비하기</button>${note}`;
+  const note = (dev.note ? `<div class="note">${esc(dev.note)}</div>` : '') + (dev.trNote ? `<div class="note">${esc(dev.trNote)}</div>` : '') + DEV_NOTE;
+  if (dev.state === 'ask') {
+    const wifi = MOBILE ? '<br>와이파이 연결을 권장합니다.' : '';
+    const needAsr = !dev.cached, needTr = dev.trOn && !dev.trCached;
+    if (needTr && !needAsr) return `번역 자막을 쓰려면 번역 모델(약 ${mb(dev.trBytes)}MB)을 한 번 내려받아야 합니다.${wifi}<br><button class="big" data-act="download">번역 모델 내려받기</button><div class="sub"><button data-act="notr">번역 없이 한국어 자막만 사용</button></div>${note}`;
+    if (needTr) return `이 기기에서 음성인식과 번역을 실행합니다.<br>처음 한 번 모델(음성인식 약 ${mb(dev.asrBytes)}MB + 번역 약 ${mb(dev.trBytes)}MB)을 내려받습니다.${wifi}<br><button class="big" data-act="download">내려받고 준비하기</button><div class="sub"><button data-act="notr">번역 없이 한국어 자막만 사용 (약 ${mb(dev.asrBytes)}MB)</button></div>${note}`;
+    return `이 기기에서 음성인식을 실행합니다.<br>처음 한 번 음성인식 모델(약 ${mb(dev.asrBytes)}MB)을 내려받습니다.${wifi}<br><button class="big" data-act="download">내려받고 준비하기</button>${note}`;
+  }
   if (dev.state === 'ready') {
     const top = dev.manifest.models[0];
     // 자가 점검에서 말한 시간보다 처리 시간이 길면 자막이 계속 밀린다. 이유와 해결 방법을 알려 준다.
@@ -209,7 +257,16 @@ function idleHtml() {
         : '<br>다른 앱과 탭을 닫고 다시 열어 보세요. 그래도 느리면 성능이 더 좋은 기기가 필요합니다.') + '</div>' : '';
     const tip = !slow && dev.plan.m.id !== top.id && top.variants.webgpu && dev.cap.gpu && dev.cap.f16 && !$('nogpu').checked
       ? `<div class="note">더 정확하게 받아쓰려면 [설정] → 모델에서 ‘${esc(top.name)}’을 고르세요. (약 ${mb(top.variants.webgpu.bytes)}MB, 메모리가 넉넉한 기기 권장)</div>` : '';
-    return READY + slow + tip + note;
+    // 번역 상태: 어떤 언어로 표시하는지, 왜 번역이 없는지 알려 준다.
+    const trI = dev.info && dev.info.tr;
+    let trLine = '';
+    if (langs.length) trLine = `<div class="trline">번역: ${langs.map(l => esc(l.name)).join(' · ')}<button data-act="langs">바꾸기</button></div>`
+      + (trI && trI.ms > 6000 ? `<div class="slow">이 기기에서는 번역이 늦게 표시됩니다. (한 문장에 약 ${Math.round(trI.ms / 1000)}초) 번역 언어 수를 줄이면 빨라집니다.</div>` : '');
+    else if (dev.trCap) trLine = `<div class="trline">번역 꺼짐<button data-act="langs">번역 켜기</button></div>`;
+    else if (dev.manifest.translate) trLine = `<div class="note">이 기기는 그래픽 가속을 쓸 수 없어 번역 없이 한국어 자막만 표시합니다.</div>`;
+    const spec = `<div class="note">${dev.plan.v === 'webgpu' ? '그래픽 가속' : '호환 방식(느림)'}` + (st && st.ms ? ` · ${st.sec}초 분량 받아쓰기 ${(st.ms / 1000).toFixed(1)}초` : '')
+      + (trI && trI.ok ? ` · 번역 한 문장 ${(trI.ms / 1000).toFixed(1)}초` : '') + ` · 현장 용어 ${dev.info.keywords}개</div>`;
+    return READY + trLine + slow + tip + spec + note;
   }
   if (dev.state === 'fail') return `준비하지 못했습니다.<br><span class="err">${esc(dev.err)}</span><br><button class="big" data-act="retry">다시 시도</button>${note}`;
   return `<span id="progMsg">${esc(dev.msg || '준비 중…')}</span><div class="prog"><i id="progBar" style="width:${dev.pct}%"></i></div>${note}`;
@@ -217,38 +274,58 @@ function idleHtml() {
 
 let langs = [];              // [{code, name}] 번역 언어. 비어 있으면 한국어 자막만 표시
 function el(cls, text) { const d = document.createElement('div'); d.className = cls; if (text !== undefined) d.textContent = text; return d; }
-function renderMulti(show) {
-  const cur = show[show.length - 1];
-  stage.appendChild(el('ko' + (cur.final ? '' : ' partial'), cur.text));
+function renderMulti(show, busyNote) {
+  const cur = show[show.length - 1] || { text: '', final: true };
+  const ko = el('ko' + (cur.final ? '' : ' partial'), cur.text);
+  if (busyNote) { const b = document.createElement('span'); b.className = 'busy'; b.textContent = busyNote; ko.appendChild(b); }
+  stage.appendChild(ko);
   const grid = el('grid' + (langs.length === 1 ? ' n1' : ''));
-  const done = lines.filter(l => l.final && l.tr);
-  const last = done[done.length - 1], prev = done[done.length - 2];
+  // 번역은 문장 단위로 도착한다. 가장 최근에 번역된 문장을 크게, 그 앞 문장을 작게 보여 준다.
+  const parts = lines.filter(l => l.final && l.trParts).flatMap(l => l.trParts.filter(Boolean));
+  const last = parts[parts.length - 1], prev = parts[parts.length - 2];
   const lastFinal = [...lines].reverse().find(l => l.final);
-  const waiting = lastFinal && !lastFinal.tr;        // 최신 문장의 번역이 아직 안 온 상태
+  const waiting = lastFinal && !lastFinal.trDone && !lastFinal.trSkip;    // 최신 문장의 번역이 아직 다 안 온 상태
   langs.forEach((L) => {
     const cell = el('cell' + (waiting ? ' wait' : ''));
     cell.lang = L.code;
-    cell.appendChild(el('lang', L.name));
-    if (prev && prev.tr[L.code]) cell.appendChild(el('prev', prev.tr[L.code]));
-    cell.appendChild(el('cur', last && last.tr[L.code] ? last.tr[L.code] : '…'));
+    const lg = el('lang', L.name); lg.appendChild(document.createElement('i')); cell.appendChild(lg);
+    if (prev && prev[L.code]) cell.appendChild(el('prev', prev[L.code]));
+    const has = !!(last && last[L.code]);
+    cell.appendChild(el('cur' + (has ? '' : ' none'), has ? last[L.code] : '…'));
     grid.appendChild(cell);
   });
   stage.appendChild(grid);
+  fitCells();
+}
+// 번역문이 칸보다 길면 앞 문장을 감추고 글자를 줄여 칸 안에 다 보이게 한다.
+function fitCells() {
+  stage.querySelectorAll('.cell').forEach((c) => {
+    const over = () => c.scrollHeight > c.clientHeight + 1;
+    if (!over()) return;
+    const cur = c.querySelector('.cur'), prev = c.querySelector('.prev');
+    if (prev) { prev.style.display = 'none'; if (!over()) return; }
+    const base = parseFloat(getComputedStyle(cur).fontSize) || 24;
+    for (let k = 0.9; k >= 0.5 && over(); k -= 0.1) cur.style.fontSize = Math.max(14, base * k) + 'px';
+  });
 }
 function render() {
   let show = lines.filter(l => l.text).slice(-MAX_LINES);
-  // 기기 단독 방식: 받아쓰는 중인 문장이 있으면 맨 아래에 표시한다
-  if (runMode === 'device' && pending > 0) show = [...show.slice(-(MAX_LINES - 1)), { text: '… 인식 중' + (pending > 1 ? ` (대기 ${pending}문장)` : ''), final: false }];
+  // 기기 단독 방식: 받아쓰는 중인 문장이 있으면 알려 준다
+  const busyNote = runMode === 'device' && pending > 0 ? '… 인식 중' + (pending > 1 ? ` (대기 ${pending}문장)` : '') : '';
   stage.textContent = '';
-  stage.classList.toggle('multi', langs.length > 0 && show.length > 0);
-  if (!show.length) { stage.appendChild(hintBox(idleHtml())); return; }
-  if (langs.length) { renderMulti(show); return; }
+  stage.classList.toggle('multi', langs.length > 0 && (show.length > 0 || !!busyNote));
+  if (!show.length && !busyNote) { stage.appendChild(hintBox(idleHtml())); return; }
+  if (langs.length) { renderMulti(show, busyNote); return; }
+  if (busyNote) show = [...show.slice(-(MAX_LINES - 1)), { text: busyNote, final: false }];
   show.forEach((l, i) => {
     const d = document.createElement('div');
     d.className = 'line' + (i === show.length - 1 ? ' now' : '') + (l.final ? '' : ' partial');
     d.textContent = l.text; stage.appendChild(d);
   });
 }
+// 화면을 돌리거나 창 크기가 바뀌면 번역 칸의 글자 크기를 다시 맞춘다.
+let fitTimer = 0;
+addEventListener('resize', () => { clearTimeout(fitTimer); fitTimer = setTimeout(() => { if (stage.classList.contains('multi')) render(); }, 150); });
 function lineOf(id) { let l = lines.find(x => x.id === id && !x.final); if (!l) { l = { id, text: '', final: false }; lines.push(l); } return l; }
 function liveStatus() {
   if (running) setStatus('듣는 중' + (pending > 1 ? ` · 처리 대기 ${pending}문장` : ''), 'live');
@@ -265,13 +342,29 @@ function onServer(m) {
     if (lines.length > 50) lines = lines.slice(-20);
     render();
   }
-  else if (m.t === 'tr') { const l = [...lines].reverse().find(x => x.id === m.id && x.final); if (l) { l.tr = m.tr; render(); } }
+  else if (m.t === 'tr') {   // 번역: PC 엔진은 한 번에, 기기 단독 방식은 문장마다(part) 보낸다
+    const l = [...lines].reverse().find(x => x.id === m.id && x.final);
+    if (l) {
+      if (!m.tr) l.trSkip = true;
+      else if (m.part === undefined) { l.trParts = [m.tr]; l.trDone = true; }
+      else { (l.trParts = l.trParts || [])[m.part] = m.tr; if (m.last) l.trDone = true; }
+      render();
+    }
+  }
   else if (m.t === 'drop') { pending = Math.max(0, pending - 1); liveStatus(); lines = lines.filter(x => !(x.id === m.id && !x.final)); render(); }
   else if (m.t === 'error') setStatus(m.msg, 'err');
 }
 
 // ---------------- 기기 단독 방식: 브라우저 안의 음성인식 엔진 ----------------
-const dev = { state: 'idle', worker: null, manifest: null, terms: null, cap: null, plan: null, bytes: 0, pct: 0, msg: '', note: '', err: '', info: null, turn: 1, cached: false, gen: 0 };
+const dev = { state: 'idle', worker: null, manifest: null, terms: null, cap: null, plan: null, bytes: 0, pct: 0, msg: '', note: '', err: '', info: null, turn: 1, cached: false, gen: 0,
+  asrBytes: 0, trBytes: 0, trCap: false, trOn: false, trCached: true, trLangs: [], trNote: '', lastFix: 0 };
+// 번역 언어: 저장해 둔 선택(없으면 기본값)에서 이 홈페이지가 지원하는 언어만, 최대 개수까지
+function trSel() {
+  const TR = dev.manifest && dev.manifest.translate; if (!TR) return [];
+  const saved = load('langs'), want = saved === null ? TR.default : saved.split(',');
+  return want.filter((c, i, a) => c && a.indexOf(c) === i && TR.langs.some(l => l.code === c)).slice(0, TR.max || 4);
+}
+function langObjs(codes) { const TR = dev.manifest.translate; return codes.map(c => TR.langs.find(l => l.code === c)).filter(Boolean).map(l => ({ code: l.code, name: l.name })); }
 async function gpuCap() {
   if (dev.cap) return dev.cap;
   const cap = { gpu: false, f16: false };
@@ -295,17 +388,31 @@ async function isCached(plan) {
     return true;
   } catch (e) { return false; }
 }
+async function isCachedTr(TR) {
+  try {
+    const c = await caches.open('transformers-cache');
+    for (const f of TR.files) if (!(await c.match(`${BASE}models/${TR.id}/${f}`))) return false;
+    return true;
+  } catch (e) { return false; }
+}
 function stopWorker() { if (dev.worker) { try { dev.worker.terminate(); } catch (e) {} dev.worker = null; } }
 function devFail(msg) { save('loading', ''); stopWorker(); dev.state = 'fail'; dev.err = msg; engineReady = false; $('start').disabled = true; if (running) stop(); render(); setStatus('준비 실패: ' + msg, 'err'); }
 async function deviceStart(consent, noGpu) {
   const gen = ++dev.gen;
   try {
     if (running) stop();
-    stopWorker(); engineReady = false; $('start').disabled = true;
+    stopWorker(); engineReady = false; $('start').disabled = true; pending = 0; langs = [];
     dev.state = 'check'; dev.err = ''; dev.pct = 0; dev.msg = '기기 확인 중…'; render(); setStatus('준비 중…');
     if (!window.Worker || !window.WebAssembly) throw new Error('이 브라우저는 지원하지 않습니다. 크롬·엣지·사파리·삼성 인터넷 최신판으로 열어 주세요.');
     if (!dev.manifest) dev.manifest = await (await fetch(BASE + 'manifest.json', { cache: 'no-cache' })).json();
     if (!dev.terms) dev.terms = await (await fetch(BASE + 'terms.json', { cache: 'no-cache' })).json();
+    // 모델 파일 구성이 바뀌었으면 이 기기에 저장해 둔 예전 모델을 지운다(예전 파일과 새 파일이 섞여 쓰이지 않게). 한 번 다시 내려받는다.
+    if (!dev.assetsChecked) {
+      dev.assetsChecked = true;
+      const av = dev.manifest.assets || '', prev = load('assets');
+      save('assets', av);
+      if (prev !== av && load('assets') === av) { try { await caches.delete('transformers-cache'); } catch (e) {} }
+    }
     await gpuCap();
     if (gen !== dev.gen) return;
     fillModels();
@@ -323,10 +430,26 @@ async function deviceStart(consent, noGpu) {
     if (!plan) throw new Error('이 기기에서 실행할 수 있는 모델이 없습니다.');
     if (!dev.note && plan.v === 'wasm') dev.note = '그래픽 가속 없이 실행합니다. 처리 속도가 느려 자막이 늦게 표시됩니다.';
     if (plan.m.id !== want && load('model')) dev.note = '이 기기에서는 선택한 모델을 쓸 수 없어 ' + (plan.m.short || plan.m.name) + '로 실행합니다.';
-    dev.plan = plan; dev.bytes = plan.m.variants[plan.v].bytes; $('model').value = plan.m.id;
+    dev.plan = plan; dev.asrBytes = plan.m.variants[plan.v].bytes; $('model').value = plan.m.id;
+    // 번역은 그래픽 가속이 되는 기기에서만 쓴다. 번역 모델을 올리다 두 번 연속 중단되면(메모리 부족 등) 번역을 끈다.
+    const TR = dev.manifest.translate || null;
+    dev.trCap = !!(TR && plan.v === 'webgpu' && (!TR.f16 || dev.cap.f16));
+    if (!dev.trChecked) {
+      dev.trChecked = true;
+      if (load('trLoading')) {
+        save('trLoading', '');
+        const fails = Number(load('trFail') || 0) + 1; save('trFail', fails);
+        if (fails >= 2 && load('tr') !== 'off') { save('tr', 'off'); save('trFail', 0); dev.trNote = '번역 모델을 불러오다 두 번 중단되어 번역을 껐습니다. [설정] → 번역 언어에서 다시 켤 수 있습니다.'; }
+      }
+      if (dev.trCap && load('tr') === null && navigator.deviceMemory && navigator.deviceMemory < 4) { save('tr', 'off'); dev.trNote = '메모리가 적은 기기라 번역을 꺼 두었습니다. [설정] → 번역 언어에서 켤 수 있습니다.'; }
+    }
+    dev.trLangs = dev.trCap && load('tr') !== 'off' ? trSel() : [];
+    dev.trOn = dev.trLangs.length > 0;
+    dev.trBytes = dev.trOn ? TR.bytes : 0;
     dev.cached = await isCached(plan);
+    dev.trCached = dev.trOn ? await isCachedTr(TR) : true;
     if (gen !== dev.gen) return;
-    if (!consent && !dev.cached) { dev.state = 'ask'; render(); setStatus('모델을 내려받으면 사용할 수 있습니다.'); return; }
+    if (!consent && (!dev.cached || !dev.trCached)) { dev.state = 'ask'; render(); setStatus('모델을 내려받으면 사용할 수 있습니다.'); return; }
     startWorker(plan);
   } catch (e) { if (gen === dev.gen) devFail(e.message || String(e)); }
 }
@@ -338,43 +461,58 @@ function startWorker(plan) {
   catch (e) { devFail('이 브라우저에서는 실행할 수 없습니다. 크롬·엣지·사파리·삼성 인터넷 최신판으로 열어 주세요.'); return; }
   w.onerror = (e) => { if (dev.worker === w) devFail('엔진 실행 실패' + (e && e.message ? ': ' + e.message : '. 브라우저를 최신판으로 올려 주세요.')); };
   w.onmessage = (e) => { if (dev.worker === w) onDevice(e.data); };
-  w.postMessage({ t: 'load', cfg: { base: BASE, lib: BASE + 'lib/', modelBase: BASE + 'models/', manifest: { files: dev.manifest.files }, model: plan.m.id, device: plan.v, dtype: v.dtype,
-    bytes: v.bytes, terms: dev.terms, selftest: st ? { url: BASE + st.file, expect: st.expect } : null, debug: QS.has('debug') } });
+  const TR = dev.manifest.translate;
+  w.postMessage({ t: 'load', cfg: { base: BASE, lib: BASE + 'lib/', modelBase: BASE + 'models/', manifest: { files: dev.manifest.files, assets: dev.manifest.assets || '' }, model: plan.m.id, device: plan.v, dtype: v.dtype, ext: !!v.ext,
+    bytes: v.bytes, terms: dev.terms, selftest: st ? { url: BASE + st.file, expect: st.expect } : null, debug: QS.has('debug'),
+    tr: dev.trOn ? { model: TR.id, dtype: TR.dtype, ext: !!TR.ext, src: TR.src, bytes: TR.bytes, langs: dev.trLangs, keep: QS.has('debug') ? 50 : 2, tags: Object.fromEntries(TR.langs.map(l => [l.code, l.tag])) } : null } });
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 }
 function progress() { const a = $('progMsg'), b = $('progBar'); if (a && b) { a.textContent = dev.msg; b.style.width = dev.pct + '%'; } else if (!running) render(); }
 function readyStatus() {
   const i = dev.info, p = dev.plan, s = i.selftest;
-  setStatus(`준비됨 · 이 기기에서 실행 · ${p.m.short || p.m.name} · ${p.v === 'webgpu' ? '그래픽 가속' : '호환 방식(느림)'}`
-    + (s && s.ms ? ` · ${s.sec}초 음성 처리 ${(s.ms / 1000).toFixed(1)}초` : '') + ` · 용어 ${i.keywords}개 · 번역 없음`
+  setStatus(`준비됨 · ${p.m.short || p.m.name}` + (langs.length ? ` · 번역 ${langs.map(l => l.name).join(', ')}` : ' · 번역 없음')
     + (s && !s.ok ? ' · 자가 점검 불일치(인식 품질이 낮을 수 있음)' : ''), s && !s.ok ? 'err' : '');
 }
 function onDevice(m) {
   if (m.t === 'stage') { dev.msg = m.msg; setStatus(m.msg); progress(); }
   else if (m.t === 'progress') {
-    const total = Math.max(m.total, dev.bytes);
-    dev.pct = total ? Math.min(100, m.loaded / total * 100) : 0;
-    dev.msg = `${dev.cached ? '모델 불러오는 중' : '모델 내려받는 중'} ${Math.round(dev.pct)}%` + (dev.cached ? '' : ` (${mb(m.loaded)} / ${mb(total)}MB)`);
-    if (m.total > 0 && m.loaded >= m.total && m.total >= dev.bytes * 0.98) save('loading', dev.plan.m.id + '/' + dev.plan.v);   // 이 뒤에 화면이 꺼지면 다음에 가벼운 구성으로 낮춘다
+    // 진행 막대는 음성인식 모델과 번역 모델을 합쳐서 그린다.
+    const isTr = m.phase === 'tr', size = isTr ? dev.trBytes : dev.asrBytes, cached = isTr ? dev.trCached : dev.cached;
+    const total = Math.max(m.total, size), frac = total ? Math.min(1, m.loaded / total) : 0, all = dev.asrBytes + dev.trBytes;
+    dev.pct = all ? ((isTr ? dev.asrBytes : 0) + frac * size) / all * 100 : 0;
+    dev.msg = `${isTr ? '번역 모델' : '음성인식 모델'} ${cached ? '불러오는 중' : '내려받는 중'} ${Math.round(frac * 100)}%` + (cached ? '' : ` (${mb(m.loaded)} / ${mb(total)}MB)`);
+    // 이 뒤에 화면이 꺼지면(메모리 부족 등) 다음에 가벼운 구성으로 낮춘다
+    if (m.total > 0 && m.loaded >= m.total && m.total >= size * 0.98) { if (isTr) save('trLoading', '1'); else save('loading', dev.plan.m.id + '/' + dev.plan.v); }
     setStatus(dev.msg); progress();
   }
+  else if (m.t === 'asrReady') save('loading', '');
   else if (m.t === 'ready') {
-    if (m.selftest && !m.selftest.ok && dev.plan.v === 'webgpu') { save('loading', ''); dev.note = '그래픽 가속 결과가 올바르지 않아 호환 방식으로 바꿨습니다.'; deviceStart(true, true); return; }
-    save('loading', '');
-    dev.state = 'ready'; dev.info = m; engineReady = true; langs = []; $('start').disabled = false;
+    save('loading', ''); save('trLoading', '');
+    if (m.selftest && !m.selftest.ok && dev.plan.v === 'webgpu') { dev.note = '그래픽 가속 결과가 올바르지 않아 호환 방식으로 바꿨습니다.'; deviceStart(true, true); return; }
+    dev.state = 'ready'; dev.info = m; engineReady = true; $('start').disabled = false;
+    if (m.tr && m.tr.ok) { save('trFail', 0); langs = langObjs(dev.trLangs); }
+    else { langs = []; if (m.tr && m.tr.err) dev.trNote = '번역을 준비하지 못해 한국어 자막만 표시합니다. (' + m.tr.err + ')'; }
     if (QS.has('debug')) console.log('V.O.S ready', JSON.stringify(m));
     if (!running) { render(); readyStatus(); }
   }
+  else if (m.t === 'broken') {   // 엔진이 계속 오류를 낸다(그래픽 장치를 잃은 경우 등): 한 번은 스스로 다시 준비한다
+    if (QS.has('debug')) console.log('V.O.S broken', m.msg);
+    if (Date.now() - dev.lastFix > 120000) { dev.lastFix = Date.now(); dev.note = '엔진이 중단되어 다시 준비했습니다. [시작]을 다시 눌러 주세요.'; deviceStart(true); }
+    else devFail('엔진이 계속 중단됩니다. 다른 앱과 탭을 닫고 화면을 새로 고쳐 주세요. (' + m.msg + ')');
+  }
   else if (m.t === 'fail') {
-    save('loading', '');
+    save('loading', ''); save('trLoading', '');
     if (dev.plan.v === 'webgpu') { dev.note = '그래픽 가속을 쓸 수 없어 호환 방식으로 바꿨습니다.'; deviceStart(true, true); return; }
     devFail(m.msg);
   }
-  else if (m.t === 'final' || m.t === 'drop' || m.t === 'error') { if (QS.has('debug')) console.log('V.O.S', JSON.stringify(m)); onServer(m); }
+  else if (m.t === 'final' || m.t === 'drop' || m.t === 'error' || m.t === 'tr') { if (QS.has('debug')) console.log('V.O.S', JSON.stringify(m)); onServer(m); }
+  else if (m.t === 'warn' && QS.has('debug')) console.log('V.O.S warn', m.msg);
 }
 function deviceSink() {
   let chunks = [], n = 0;
-  const commit = (ok) => {   // ok 가 아니면(말소리가 거의 없는 토막) 버린다
+  const commit = (ok, keep) => {   // ok 가 아니면(말소리가 거의 없는 토막) 버린다. keep: 다음 문장으로 넘길 끝쪽 토막 수
+    const tail = keep > 0 ? chunks.splice(Math.max(0, chunks.length - keep)) : [];
+    n = 0; for (const c of chunks) n += c.length;
     if (ok && n >= 16000 * 0.3 && dev.worker && dev.state === 'ready') {
       const pcm = new Float32Array(n); let o = 0;
       for (const c of chunks) { pcm.set(c, o); o += c.length; }
@@ -382,7 +520,7 @@ function deviceSink() {
       liveStatus(); render();
       dev.worker.postMessage({ t: 'audio', id, pcm }, [pcm.buffer]);
     }
-    chunks = []; n = 0;
+    chunks = tail; n = 0; for (const c of chunks) n += c.length;
   };
   return { audio(f) { chunks.push(f); n += f.length; if (n > 16000 * 30) commit(true); }, commit };   // 안전장치: 30초 넘으면 강제 확정
 }
@@ -391,14 +529,14 @@ function setRun(mode) {
   runMode = mode; save('run', mode); applyRunMode();
   lines = []; langs = []; pending = 0; engineReady = false; engineOff = false; $('start').disabled = true;
   if (mode === 'engine') { dev.gen++; stopWorker(); dev.state = 'idle'; render(); startPoll(); }
-  else { pollGen++; dev.note = ''; deviceStart(false); }
+  else { pollGen++; dev.note = ''; dev.trNote = ''; deviceStart(false); }
 }
 
 // ---------------- 마이크 → 16kHz → 음성 구간 판정 → 엔진(PC 엔진 또는 기기 엔진) ----------------
 const WORKLET = `class Cap extends AudioWorkletProcessor { process(inputs) { const c = inputs[0][0]; if (c) this.port.postMessage(c.slice(0)); return true; } } registerProcessor('cap', Cap);`;
 const CHUNK = 1600;          // 0.1초
 let buf = new Float32Array(CHUNK), fill = 0;
-let speaking = false, lastVoice = 0, turnStart = 0, pre = [], pttDown = false, clock = 0, sentLen = 0, voicedN = 0;
+let speaking = false, lastVoice = 0, turnStart = 0, pre = [], pttDown = false, clock = 0, sentLen = 0, voicedN = 0, turnRms = [];
 // 말이 0.7초 끊기면 한 문장으로 확정. 길게 이어지는 말은 8초가 넘은 뒤 잠깐 숨 쉬는 곳에서, 늦어도 13초에서 끊는다.
 const SILENCE_MS = 700, SOFT_TURN_MS = 8000, MAX_TURN_MS = 13000, PRE_CHUNKS = 3;
 
@@ -426,10 +564,11 @@ function makeResampler(inRate) {
 }
 function toPcm(f) { const o = new Int16Array(f.length); for (let i = 0; i < f.length; i++) { const s = Math.max(-1, Math.min(1, f[i])); o[i] = s < 0 ? s * 0x8000 : s * 0x7FFF; } return o.buffer; }
 function sendAudio(f) { sentLen += f.length; if (runMode === 'device') { if (devSink) devSink.audio(f); } else if (ws && ws.readyState === 1) ws.send(toPcm(f)); }
-function commit(ptt) {
+function commit(ptt, keep) {
   // 기기 단독 방식은 말소리가 0.4초 이상 들어 있고 길이가 0.7초 이상인 토막만 받아쓴다(짧은 소음을 말로 착각하는 일을 줄임)
-  const long = sentLen >= 16000 * 0.3, ok = ptt || (voicedN >= 4 && sentLen >= 16000 * 0.7); sentLen = 0; voicedN = 0;
-  if (runMode === 'device') { if (devSink) devSink.commit(ok); }
+  keep = runMode === 'device' ? (keep || 0) : 0;
+  const long = sentLen >= 16000 * 0.3, ok = ptt || (voicedN >= 4 && sentLen >= 16000 * 0.7); sentLen = keep * CHUNK; voicedN = keep; turnRms = keep ? turnRms.slice(-keep) : [];
+  if (runMode === 'device') { if (devSink) devSink.commit(ok, keep); }
   else if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ t: 'commit' })); if (long) { pending++; liveStatus(); } }
 }
 function onChunk(f) {
@@ -446,14 +585,22 @@ function onChunk(f) {
   const voiced = rms > thr();
   if (voiced) lastVoice = now;
   if (!speaking) {
-    if (voiced) { speaking = true; turnStart = now; voicedN = 1; pre.forEach(sendAudio); pre = []; sendAudio(f); }
+    if (voiced) { speaking = true; turnStart = now; voicedN = 1; turnRms = [rms]; pre.forEach(sendAudio); pre = []; sendAudio(f); }
     else { pre.push(f); if (pre.length > PRE_CHUNKS) pre.shift(); }
   } else {
     sendAudio(f);
     if (voiced) voicedN++;
+    turnRms.push(rms);
     const len = now - turnStart;
     if (now - lastVoice > SILENCE_MS) { speaking = false; commit(); }
-    else if ((len > SOFT_TURN_MS && !voiced) || len > MAX_TURN_MS) { commit(); turnStart = now; }
+    else if (len > SOFT_TURN_MS && !voiced) { commit(); turnStart = now; }
+    else if (len > MAX_TURN_MS) {
+      // 쉬지 않고 길게 말할 때: 낱말 중간이 아니라 최근 3초 중 소리가 가장 작은 곳에서 끊는다(뒷부분은 다음 문장으로 넘김)
+      let at = turnRms.length - 1;
+      for (let i = turnRms.length - 1; i >= Math.max(0, turnRms.length - 30); i--) if (turnRms[i] < turnRms[at]) at = i;
+      const keep = runMode === 'device' ? turnRms.length - 1 - at : 0;
+      commit(false, keep); turnStart = now - keep * 100;
+    }
   }
 }
 function feed(d) {
@@ -466,7 +613,16 @@ function feed(d) {
 }
 async function wakeOn() { try { if (navigator.wakeLock && (!wake || wake.released)) wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
 function wakeOff() { try { if (wake) wake.release(); } catch (e) {} wake = null; }
-document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') wakeOn(); });
+// 다른 앱에 다녀오면 휴대폰이 마이크를 끊는 일이 있다. 돌아왔을 때 다시 잇고, 안 되면 정지하고 알린다.
+document.addEventListener('visibilitychange', async () => {
+  if (!running || document.visibilityState !== 'visible') return;
+  wakeOn();
+  if (fileRun) return;
+  try { if (ctx && ctx.state !== 'running') await ctx.resume(); } catch (e) {}
+  const live = stream && stream.getAudioTracks().some(t => t.readyState === 'live');
+  if (running && (!ctx || ctx.state !== 'running' || !live)) micLost();
+});
+function micLost() { if (!running || fileRun) return; stop(); setStatus('마이크 연결이 끊겨 정지했습니다. [시작]을 다시 눌러 주세요.', 'err'); }
 
 function openSession() {   // 엔진과 연결되면 끝나는 약속을 돌려준다
   clock = 0; lastVoice = 0; turnStart = 0; speaking = false; pre = []; fill = 0; sentLen = 0; pending = 0;
@@ -486,6 +642,7 @@ async function start() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('이 브라우저에서는 마이크를 쓸 수 없습니다. 크롬·사파리·삼성 인터넷에서 주소를 직접 열어 주세요.');
     setStatus('마이크 연결 중…');
     stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    stream.getAudioTracks().forEach(t => { t.onended = micLost; });
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     if (ctx.state === 'suspended') await ctx.resume();
     const rs = makeResampler(ctx.sampleRate);
@@ -545,6 +702,42 @@ async function playFile(file) {
   } catch (e) { fileRun = 0; if (running) stop(); setStatus('파일을 읽지 못했습니다: ' + (e.message || e.name), 'err'); }
 }
 
+// 번역 언어 선택 창(기기 단독 방식)
+function openLangs() {
+  const TR = dev.manifest && dev.manifest.translate, list = $('trList'), max = TR ? (TR.max || 4) : 4;
+  if (!TR) return;
+  const cur = dev.trCap && load('tr') !== 'off' ? trSel() : [];
+  $('trDesc').textContent = dev.trCap ? `자막을 번역해 함께 표시할 언어를 고르세요. (최대 ${max}개, 모두 끄면 한국어 자막만 표시)`
+    : '이 기기는 그래픽 가속을 쓸 수 없어 번역을 쓸 수 없습니다. 최신 크롬·엣지·사파리가 설치된 다른 기기에서 열어 주세요.';
+  list.textContent = '';
+  for (const l of TR.langs) {
+    const lab = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span'), ko = document.createElement('small');
+    box.type = 'checkbox'; box.value = l.code; box.checked = cur.includes(l.code); box.disabled = !dev.trCap;
+    name.textContent = l.name; name.lang = l.code; ko.textContent = l.ko || '';
+    lab.append(box, name, ko); list.appendChild(lab);
+  }
+  $('trWarn').hidden = true; $('trOk').disabled = !dev.trCap;
+  list.onchange = (e) => {
+    const on = [...list.querySelectorAll('input:checked')];
+    if (on.length > max) { e.target.checked = false; $('trWarn').textContent = `한 화면에 ${max}개 언어까지 표시합니다.`; $('trWarn').hidden = false; } else $('trWarn').hidden = true;
+  };
+  if ($('trDlg').showModal) $('trDlg').showModal(); else $('trDlg').setAttribute('open', '');
+}
+function closeLangs() { if ($('trDlg').close) $('trDlg').close(); else $('trDlg').removeAttribute('open'); }
+function applyLangs() {
+  const codes = [...$('trList').querySelectorAll('input:checked')].map(b => b.value);
+  closeLangs();
+  if (running) stop();
+  save('langs', codes.join(',')); save('tr', codes.length ? 'on' : 'off'); save('trFail', 0); dev.trNote = '';
+  const loaded = dev.state === 'ready' && dev.worker && dev.info && dev.info.tr && dev.info.tr.ok;
+  if (codes.length && loaded) {   // 번역 모델이 이미 올라와 있으면 언어만 바꾼다
+    dev.trLangs = codes; langs = langObjs(codes); dev.worker.postMessage({ t: 'langs', langs: codes });
+    lines.forEach(l => { delete l.trParts; delete l.trDone; delete l.trSkip; }); render(); readyStatus();
+  } else if (runMode === 'device') deviceStart(false);
+}
+$('trBtn').onclick = openLangs;
+$('trCancel').onclick = closeLangs;
+$('trOk').onclick = applyLangs;
 $('start').onclick = () => running ? stop() : start();
 $('mode').onchange = applyMode;
 $('rec').onchange = applyRec;
@@ -564,6 +757,9 @@ stage.addEventListener('click', (e) => {
   if (a === 'device' || a === 'engine') setRun(a);
   else if (a === 'download' || a === 'retry') deviceStart(true);
   else if (a === 'lighter') { save('model', dev.manifest.mobileDefault); dev.note = ''; deviceStart(false); }
+  else if (a === 'langs') openLangs();
+  else if (a === 'start') { if (!running && engineReady) start(); }
+  else if (a === 'notr') { save('tr', 'off'); dev.trNote = ''; deviceStart(true); }
 });
 function setPtt(v) { pttDown = v; $('ptt').classList.toggle('down', v); }
 $('ptt').onpointerdown = (e) => { e.preventDefault(); setPtt(true); };
