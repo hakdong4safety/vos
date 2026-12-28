@@ -133,7 +133,7 @@
   <div id="hint"><img src="vos_logo.png" alt="IPARK V.O.S - Voice of Safety">준비 중…</div>
 </div>
 <script>
-const VER = '2026-12-28b';
+const VER = '2026-12-28c';
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 // 이 화면은 두 곳에서 열린다: (1) PC 안의 엔진 주소(127.0.0.1)  (2) 홈페이지.
@@ -148,8 +148,9 @@ const MOBILE = /Android|iPhone|iPad|iPod/i.test(UA) || (navigator.maxTouchPoints
 const BASE = new URL('./', location.href).href;
 $('reviewLink').href = ENGINE + '/review';
 const stage = $('stage'), statusEl = $('status');
-function save(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+// 같은 주소의 다른 홈페이지와 설정이 섞이지 않도록 V.O.S 전용 이름(vos.)으로 저장한다.
+function save(k, v) { try { localStorage.setItem('vos.' + k, v); } catch (e) {} }
+function load(k) { try { return localStorage.getItem('vos.' + k); } catch (e) { return null; } }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const mb = (n) => Math.round(n / 1048576);
 
