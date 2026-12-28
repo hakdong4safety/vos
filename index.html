@@ -43,7 +43,8 @@
   #hint ol { text-align: left; display: inline-block; margin: 12px 0 0; padding-left: 1.4em; }
   #hint .err { color: #FF8A80; }
   #hint .note { font-size: .72em; color: #7C8797; margin-top: 16px; line-height: 1.6; }
-  #hint .big { background: #F01528; border-color: #F01528; font-weight: 700; font-size: 18px; min-height: 52px; padding: 0 26px; margin-top: 16px; }
+  #hint .slow { font-size: .8em; color: #FFB86B; margin-top: 16px; line-height: 1.6; }
+#hint .big { background: #F01528; border-color: #F01528; font-weight: 700; font-size: 18px; min-height: 52px; padding: 0 26px; margin-top: 16px; }
   #hint .sub { margin-top: 12px; font-size: 15px; }
   .choices { display: flex; flex-direction: column; gap: 14px; margin: 18px auto 0; max-width: 640px; }
   .choice { display: block; width: 100%; text-align: left; padding: 16px 20px; min-height: 0; border-radius: 14px; background: #1C222B; line-height: 1.5; }
@@ -132,7 +133,7 @@
   <div id="hint"><img src="vos_logo.png" alt="IPARK V.O.S - Voice of Safety">준비 중…</div>
 </div>
 <script>
-const VER = '2026-12-28';
+const VER = '2026-12-28b';
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 // 이 화면은 두 곳에서 열린다: (1) PC 안의 엔진 주소(127.0.0.1)  (2) 홈페이지.
@@ -199,9 +200,15 @@ function idleHtml() {
   if (dev.state === 'ask') return `이 기기에서 음성인식을 실행합니다.<br>처음 한 번 음성인식 모델(약 ${mb(dev.bytes)}MB)을 내려받습니다.${MOBILE ? '<br>와이파이 연결을 권장합니다.' : ''}<br><button class="big" data-act="download">내려받고 준비하기</button>${note}`;
   if (dev.state === 'ready') {
     const top = dev.manifest.models[0];
-    const tip = dev.plan.m.id !== top.id && top.variants.webgpu && dev.cap.gpu && dev.cap.f16 && !$('nogpu').checked
+    // 자가 점검에서 말한 시간보다 처리 시간이 길면 자막이 계속 밀린다. 이유와 해결 방법을 알려 준다.
+    const st = dev.info && dev.info.selftest, lag = st && st.ms && st.sec ? st.ms / (st.sec * 1000) : 0;
+    const light = dev.manifest.models.find(x => x.id === dev.manifest.mobileDefault);
+    const slow = lag > 1.2 ? `<div class="slow">이 기기에서는 처리가 느려 자막이 늦게 표시됩니다. (${st.sec}초 분량의 말을 받아쓰는 데 ${Math.round(st.ms / 1000)}초)`
+      + (light && dev.plan.m.id !== light.id ? `<br><button class="big" data-act="lighter">${esc(light.short || light.name)}로 바꾸기</button>`
+        : '<br>다른 앱과 탭을 닫고 다시 열어 보세요. 그래도 느리면 성능이 더 좋은 기기가 필요합니다.') + '</div>' : '';
+    const tip = !slow && dev.plan.m.id !== top.id && top.variants.webgpu && dev.cap.gpu && dev.cap.f16 && !$('nogpu').checked
       ? `<div class="note">더 정확하게 받아쓰려면 [설정] → 모델에서 ‘${esc(top.name)}’을 고르세요. (약 ${mb(top.variants.webgpu.bytes)}MB, 메모리가 넉넉한 기기 권장)</div>` : '';
-    return READY + tip + note;
+    return READY + slow + tip + note;
   }
   if (dev.state === 'fail') return `준비하지 못했습니다.<br><span class="err">${esc(dev.err)}</span><br><button class="big" data-act="retry">다시 시도</button>${note}`;
   return `<span id="progMsg">${esc(dev.msg || '준비 중…')}</span><div class="prog"><i id="progBar" style="width:${dev.pct}%"></i></div>${note}`;
@@ -308,7 +315,8 @@ async function deviceStart(consent, noGpu) {
       if (cm !== dev.manifest.mobileDefault) { save('model', dev.manifest.mobileDefault); dev.note = '지난번에 모델을 불러오다 중단되어 가벼운 모델로 바꿨습니다. 설정의 [모델]에서 다시 바꿀 수 있습니다.'; }
       else if (cv === 'webgpu') { $('nogpu').checked = true; save('nogpu', '1'); dev.note = '지난번에 모델을 불러오다 중단되어 호환 방식으로 바꿨습니다.'; }
     }
-    const roomy = !MOBILE || (navigator.deviceMemory || 0) >= 8;      // 휴대폰은 메모리가 넉넉할 때만 큰 모델을 기본으로
+    // 메모리가 넉넉할 때만 큰 모델을 기본으로 한다. (메모리를 알 수 없으면 휴대폰은 가벼운 모델, PC는 큰 모델)
+    const roomy = (navigator.deviceMemory || (MOBILE ? 0 : 8)) >= 8;
     const want = load('model') || (roomy ? dev.manifest.models[0].id : dev.manifest.mobileDefault);
     const plan = pickPlan(want, noGpu || $('nogpu').checked);
     if (!plan) throw new Error('이 기기에서 실행할 수 있는 모델이 없습니다.');
@@ -554,6 +562,7 @@ stage.addEventListener('click', (e) => {
   const a = b.dataset.act;
   if (a === 'device' || a === 'engine') setRun(a);
   else if (a === 'download' || a === 'retry') deviceStart(true);
+  else if (a === 'lighter') { save('model', dev.manifest.mobileDefault); dev.note = ''; deviceStart(false); }
 });
 function setPtt(v) { pttDown = v; $('ptt').classList.toggle('down', v); }
 $('ptt').onpointerdown = (e) => { e.preventDefault(); setPtt(true); };
