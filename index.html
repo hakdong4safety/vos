@@ -43,10 +43,14 @@
   #hint a { color: #FF6B76; }
   #hint ol { text-align: left; display: inline-block; margin: 12px 0 0; padding-left: 1.4em; }
   #hint .err { color: #FF8A80; }
+  #hint .ok { color: #7EE0A1; font-size: .8em; }
   #hint .note { font-size: .72em; color: #7C8797; margin-top: 16px; line-height: 1.6; }
   #hint .slow { font-size: .8em; color: #FFB86B; margin-top: 16px; line-height: 1.6; }
 #hint .big { background: #F01528; border-color: #F01528; font-weight: 700; font-size: 18px; min-height: 52px; padding: 0 26px; margin-top: 16px; }
   #hint .sub { margin-top: 12px; font-size: 15px; }
+  #hint .sub ol { margin-top: 2px; }
+  #hint details { margin-top: 10px; color: #7C8797; }
+  #hint summary { cursor: pointer; }
   /* 메신저 앱 안에서 열었을 때의 안내 */
   #hint .warn { font-size: .82em; line-height: 1.5; color: #14181F; background: #FFC53D; border-radius: 12px; padding: 12px 16px; margin: 0 auto 18px; max-width: 640px; }
   #hint .warn button { min-height: 40px; margin: 8px 4px 0; background: #14181F; border-color: #14181F; color: #fff; font-weight: 700; }
@@ -184,7 +188,7 @@
   <div class="dlgBtns"><button id="trCancel">취소</button><button id="trOk" class="ok">적용</button></div>
 </dialog>
 <script>
-const VER = '2026-12-28f';
+const VER = '2026-12-28g';
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 // 이 화면은 두 곳에서 열린다: (1) PC 안의 엔진 주소(127.0.0.1)  (2) 홈페이지.
@@ -194,6 +198,9 @@ const QS = new URLSearchParams(location.search);
 const LOCAL = ['127.0.0.1', 'localhost'].includes(location.hostname) && !QS.has('site');
 const ENGINE = LOCAL ? '' : 'http://127.0.0.1:3000';
 const ENGINE_WS = LOCAL ? `ws://${location.host}` : 'ws://127.0.0.1:3000';
+// 홈페이지의 [엔진 화면 직접 열기]로 열린 엔진 화면이면, 실제로 열렸다는 확인 신호를 홈페이지에 보낸다.
+// (엔진이 꺼져 있을 때 빈 탭이 남지 않게 하려는 신호. 내용은 담지 않는다)
+if (LOCAL && window.opener) { try { window.opener.postMessage({ vos: 'engine-page' }, '*'); } catch (e) {} }
 const UA = navigator.userAgent;
 const MOBILE = /Android|iPhone|iPad|iPod/i.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
 const IOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
@@ -212,6 +219,9 @@ const mb = (n) => Math.round(n / 1048576);
 // 홈페이지에서는 설치 없이 바로 쓰는 방식(device)이 기본이다. PC 엔진 연결은 위 메뉴의 [실행]에서 고른다.
 let runMode = LOCAL ? 'engine' : MOBILE ? 'device' : (load('run') || 'device');
 let engineOff = false, engineReady = false, running = false, pending = 0;
+let autoDevice = false;      // 'PC 엔진 연결'로 저장돼 있던 PC인데 엔진이 꺼져 있어 '이 기기에서 바로 사용'으로 자동 전환한 상태
+// PC(휴대폰이 아닌 기기)에서는 묻지 않고 모델을 내려받아 바로 준비한다. 휴대폰과 데이터 절약 설정이 켜진 기기에서는 먼저 묻는다.
+const AUTO_DL = !MOBILE && !(navigator.connection && navigator.connection.saveData);
 let ws = null, ctx = null, stream = null, node = null, wake = null, devSink = null, fileRun = 0;
 let lines = [];              // {id, text, final}
 const MAX_LINES = 4;
@@ -240,10 +250,17 @@ if (!document.documentElement.requestFullscreen) $('full').style.display = 'none
 // ---------------- 안내 화면 ----------------
 function hintBox(html) { const h = document.createElement('div'); h.id = 'hint'; const im = document.createElement('img'); im.src = 'vos_logo.png'; im.alt = 'IPARK V.O.S - Voice of Safety';
   const t = document.createElement('div'); t.innerHTML = html; h.append(im, t); return h; }
-const TO_DEVICE = LOCAL ? '' : '<div class="sub">엔진 없이 쓰려면 <button data-act="device">이 기기에서 바로 사용</button></div>';
-const OFF_GUIDE = '이 PC에서 V.O.S 엔진이 실행되고 있지 않습니다.<ol><li>PC의 <b>IPARK V.O.S 시작</b>을 실행합니다.</li><li>브라우저가 로컬 네트워크 접근을 물으면 <b>허용</b>을 누릅니다.</li><li>오른쪽 위에 “준비됨”이 뜨면 <b>시작</b>을 누릅니다.</li></ol>' + (LOCAL ? '' : '<br>허용 창이 보이지 않으면 <a href="http://127.0.0.1:3000">엔진 화면 바로 열기</a>') + TO_DEVICE;
-const DIRECT = '<br>연결되지 않으면 <a href="http://127.0.0.1:3000">엔진 화면 바로 열기</a>를 누르세요. (같은 화면, 허용 절차 없음)';
-const WAIT = LOCAL ? '엔진을 준비하는 중…' : '이 PC의 V.O.S 엔진에 연결하는 중…<br>브라우저가 <b>로컬 네트워크 접근</b> 허용을 물으면 <b>허용</b>을 누르세요.' + DIRECT;
+// PC 엔진이 꺼져 있을 때: 멈춰 서지 않도록 '엔진 없이 바로 사용'을 가장 먼저 보여 준다. 엔진 화면 주소는 엔진이 켜져 있을 때만 열리므로 그 점을 함께 적는다.
+const TO_DEVICE = LOCAL ? '' : '<br><button class="big" data-act="device">엔진 없이 이 기기에서 바로 사용</button>';
+let engineOpenMsg = '', engineOpenOk = false;      // [엔진 화면 직접 열기]를 누른 결과 안내(열렸는지, 엔진이 꺼져 있어 열지 못했는지)
+function offGuide() {
+  if (LOCAL) return '이 PC에서 V.O.S 엔진이 실행되고 있지 않습니다.<br><b>IPARK V.O.S 시작</b>을 다시 실행하면 자동으로 연결됩니다.';
+  return (engineOpenMsg && engineOpenOk ? 'PC 엔진은 켜져 있지만, 브라우저가 이 화면과 엔진 사이의 연결을 막고 있습니다.' : 'PC 엔진에 연결할 수 없습니다. (이 PC에서 V.O.S 엔진이 꺼져 있습니다)')
+    + (engineOpenMsg ? `<br><span class="${engineOpenOk ? 'ok' : 'err'}">${esc(engineOpenMsg)}</span>` : '') + TO_DEVICE
+    + '<div class="sub"><b>PC 엔진을 쓰려면</b><br><ol><li>PC의 V.O.S 폴더에 있는 <b>IPARK V.O.S 시작</b>을 실행합니다. (검은 창이 떠 있어야 합니다)</li><li>브라우저가 로컬 네트워크 접근을 물으면 <b>허용</b>을 누릅니다.</li><li>잠시 뒤 자동으로 연결되고 오른쪽 위에 “준비됨”이 뜹니다.</li></ol>'
+    + '<details><summary>엔진을 켰는데도 연결되지 않을 때</summary>브라우저가 이 화면에서 PC 엔진으로 가는 연결을 막은 경우입니다.<br><a href="http://127.0.0.1:3000/" data-act="openEngine">엔진 화면 직접 열기</a>를 누르면 엔진 화면이 새 탭으로 열립니다. (엔진이 꺼져 있으면 열리지 않습니다)</details></div>';
+}
+const WAIT = LOCAL ? '엔진을 준비하는 중…' : '이 PC의 V.O.S 엔진을 확인하는 중…<br>브라우저가 <b>로컬 네트워크 접근</b> 허용을 물으면, PC 엔진을 쓰는 PC에서만 <b>허용</b>을 누르세요.';
 const READY = '[시작]을 누르고 말하면 자막이 표시됩니다.' + (MOBILE ? '<br><button class="big" data-act="start">시작</button>' : '<br>H 키: 위 메뉴 숨기기/보이기 · 스페이스: 누르고 말하기');
 const DEV_NOTE = `<div class="note">음성과 자막은 이 기기 안에서만 처리되며 밖으로 전송되지 않습니다.<br>번역은 기계 번역이라 틀릴 수 있습니다. 중요한 지시는 통역이나 그림으로 다시 확인해 주세요.<br>노란색 낱말은 핵심 안전 용어 사전에서 찾은 낱말입니다. (사전은 확인 전 초안)<br>v${VER}</div>`;
 // 메신저 앱 안에서 열었을 때: 기본 브라우저로 여는 방법을 먼저 알려 준다.
@@ -273,11 +290,12 @@ const CHOOSE = '<b style="color:#fff">사용 방식을 고르세요.</b><div cla
 function idleHtml() {
   if (running) return '듣는 중…';
   if (!runMode) return CHOOSE;
-  if (runMode === 'engine') return engineOff ? OFF_GUIDE : engineReady ? READY : WAIT;
+  if (runMode === 'engine') return engineOff ? offGuide() : engineReady ? READY : WAIT;
   return INAPP_NOTE + deviceHtml();
 }
 function deviceHtml() {
-  const note = (dev.note ? `<div class="note">${esc(dev.note)}</div>` : '') + (dev.trNote ? `<div class="note">${esc(dev.trNote)}</div>` : '') + DEV_NOTE;
+  const eng = autoDevice ? '<div class="note">PC 엔진이 꺼져 있어 이 기기에서 바로 실행합니다. PC 엔진을 켠 뒤 <button data-act="engine">PC 엔진 연결</button>을 누르면 엔진으로 바뀝니다.</div>' : '';
+  const note = eng + (dev.note ? `<div class="note">${esc(dev.note)}</div>` : '') + (dev.trNote ? `<div class="note">${esc(dev.trNote)}</div>` : '') + DEV_NOTE;
   if (dev.state === 'ask') {
     const wifi = MOBILE ? '<br>와이파이 연결을 권장합니다.' : '';
     const needAsr = !dev.cached, needTr = dev.trOn && !dev.trCached;
@@ -312,7 +330,10 @@ function deviceHtml() {
   }
   if (dev.state === 'fail') return `준비하지 못했습니다.<br><span class="err">${esc(dev.err)}</span><br><button class="big" data-act="retry">다시 시도</button>`
     + `<div class="diag">기기 정보: ${esc(diag())}<br>계속 안 되면 이 화면을 캡처해 담당자에게 보내 주세요.</div>${note}`;
-  return `<span id="progMsg">${esc(dev.msg || '준비 중…')}</span><div class="prog"><i id="progBar" style="width:${dev.pct}%"></i></div>${note}`;
+  // 처음 여는 기기: 무엇을 얼마나 내려받는지 알려 준다(두 번째부터는 저장된 것을 써서 바로 준비된다)
+  const need = dev.state === 'loading' ? (dev.cached === false ? dev.asrBytes || 0 : 0) + (dev.trOn && dev.trCached === false ? dev.trBytes || 0 : 0) : 0;
+  const first = need ? `<div class="note">처음 한 번 모델(약 ${mb(need)}MB)을 내려받습니다. 다음부터는 내려받지 않고 바로 준비됩니다.</div>` : '';
+  return `<span id="progMsg">${esc(dev.msg || '준비 중…')}</span><div class="prog"><i id="progBar" style="width:${dev.pct}%"></i></div>${first}${note}`;
 }
 
 let langs = [];              // [{code, name}] 번역 언어. 비어 있으면 한국어 자막만 표시
@@ -519,9 +540,9 @@ async function deviceStart(consent, noGpu) {
         else dev.note = '지난번에 모델을 불러오다 중단되었습니다. 다른 앱과 탭을 닫아 두면 더 잘 됩니다.';
       }
     }
-    // 메모리가 넉넉할 때만 큰 모델을 기본으로 한다. (메모리를 알 수 없으면 휴대폰은 가벼운 모델, PC는 큰 모델)
-    const roomy = (navigator.deviceMemory || (MOBILE ? 0 : 8)) >= 8;
-    let want = load('model') || (roomy ? dev.manifest.models[0].id : dev.manifest.mobileDefault);
+    // 처음에는 어느 기기에서나 가벼운 모델로 시작한다(내려받는 양과 메모리 사용이 적어 준비에 실패할 일이 적다).
+    // 처리가 충분히 빠른 기기에는 준비가 끝난 뒤 '더 정확한 모델로 바꾸기' 단추를 보여 준다.
+    let want = load('model') || dev.manifest.mobileDefault;
     // 지난번에 번역 모델을 올리다 중단됐고 큰 음성인식 모델을 쓰던 중이면, 번역을 끄기 전에 먼저 음성인식 모델을 가벼운 것으로 낮춘다(번역 우선).
     if (!dev.trChecked && load('trLoading') && want !== dev.manifest.mobileDefault) {
       save('trLoading', ''); save('model', dev.manifest.mobileDefault); want = dev.manifest.mobileDefault;
@@ -551,7 +572,7 @@ async function deviceStart(consent, noGpu) {
     dev.cached = await isCached(plan);
     dev.trCached = dev.trOn ? await isCachedTr(TR) : true;
     if (gen !== dev.gen) return;
-    if (!consent && (!dev.cached || !dev.trCached)) { dev.state = 'ask'; render(); setStatus('모델을 내려받으면 사용할 수 있습니다.'); return; }
+    if (!consent && !AUTO_DL && (!dev.cached || !dev.trCached)) { dev.state = 'ask'; render(); setStatus('모델을 내려받으면 사용할 수 있습니다.'); return; }
     startWorker(plan);
   } catch (e) { if (gen === dev.gen) devFail(koErr(e && e.message || e)); }
 }
@@ -640,7 +661,7 @@ function deviceSink() {
 }
 function setRun(mode) {
   if (running) stop();
-  runMode = mode; save('run', mode); applyRunMode();
+  runMode = mode; save('run', mode); applyRunMode(); autoDevice = false; engineOpenMsg = '';
   lines = []; langs = []; pending = 0; engineReady = false; engineOff = false; $('start').disabled = true;
   if (mode === 'engine') { dev.gen++; stopWorker(); dev.state = 'idle'; render(); startPoll(); }
   else { pollGen++; dev.note = ''; dev.trNote = ''; deviceStart(false); }
@@ -897,6 +918,7 @@ stage.addEventListener('click', (e) => {
   else if (a === 'gpu') { $('nogpu').checked = false; save('nogpu', '0'); dev.note = ''; deviceStart(false); }
   else if (a === 'ext') openExternal();
   else if (a === 'copy') copyUrl();
+  else if (a === 'openEngine') { e.preventDefault(); openEngine(); }
 });
 function setPtt(v) { pttDown = v; $('ptt').classList.toggle('down', v); }
 $('ptt').onpointerdown = (e) => { e.preventDefault(); setPtt(true); };
@@ -911,11 +933,46 @@ addEventListener('keyup', (e) => { if (e.code === 'Space') setPtt(false); });
 
 // ---------------- PC 엔진 연결 방식: 엔진 상태 확인 ----------------
 let pollGen = 0;
+// PC 엔진에 상태를 묻는다. 엔진이 꺼져 있거나 브라우저가 로컬 네트워크 접근을 막고 있으면 ms 뒤 실패로 본다(답이 없는 채로 계속 기다리지 않게).
+async function engineConfig(ms) {
+  if (!ms) return (await fetch(ENGINE + '/config', { cache: 'no-store' })).json();
+  const ac = new AbortController(), timer = setTimeout(() => ac.abort(), ms);
+  try { return await (await fetch(ENGINE + '/config', { cache: 'no-store', signal: ac.signal })).json(); } finally { clearTimeout(timer); }
+}
+// [엔진 화면 직접 열기]: 엔진이 제공하는 화면을 새 탭으로 연다.
+// 엔진이 꺼져 있으면 빈 화면만 남으므로, 엔진 화면이 보내는 확인 신호가 없으면 그 탭을 닫고 이유를 알려 준다.
+function openEngine() {
+  const w = window.open(ENGINE + '/', '_blank');
+  if (!w) { engineOpenOk = false; engineOpenMsg = '새 탭 열기가 막혀 있습니다. 주소창에 127.0.0.1:3000 을 직접 입력해 주세요.'; render(); return; }
+  let alive = false, shown = 0; const t0 = Date.now();
+  const on = (e) => { if (e.source === w && e.origin === ENGINE && e.data && e.data.vos === 'engine-page') alive = true; };
+  addEventListener('message', on);
+  const timer = setInterval(() => {
+    const now = Date.now(); let done = '';
+    if (alive) done = 'ok';
+    else if (w.closed) done = 'closed';        // 사용자가 그 탭을 직접 닫음
+    else {
+      // 새 탭의 주소를 읽을 수 없게 되면 그 탭에 무언가(엔진 화면 또는 연결 실패 화면)가 표시된 것이다.
+      // 그 뒤 4초 안에 확인 신호가 없으면 엔진 화면이 아니라고 본다. (느린 PC에서 열리는 중인 탭을 닫지 않기 위해 표시된 뒤부터 시간을 잰다)
+      if (!shown) { try { void w.location.href; } catch (e) { shown = now; } }
+      if ((shown && now - shown > 4000) || now - t0 > 20000) done = 'dead';
+    }
+    if (!done) return;
+    clearInterval(timer); removeEventListener('message', on);
+    if (done === 'dead') { try { w.close(); } catch (e) {} }
+    engineOpenOk = done === 'ok';
+    engineOpenMsg = engineOpenOk ? '엔진 화면을 새 탭으로 열었습니다. 그 탭에서 사용하세요. (이 화면에서 바로 연결하려면 브라우저의 사이트 설정에서 로컬 네트워크 접근을 허용해야 합니다)'
+      : '엔진이 꺼져 있어 엔진 화면을 열 수 없습니다. PC에서 IPARK V.O.S 시작을 먼저 실행해 주세요.';
+    if (!running && runMode === 'engine' && engineOff) render();
+  }, 250);
+}
 function startPoll() { const g = ++pollGen; setStatus('엔진 확인 중…'); (async function loop() {
   if (g !== pollGen || runMode !== 'engine') return;
   try {
-    const c = await (await fetch(ENGINE + '/config', { cache: 'no-store' })).json();
+    const c = await engineConfig(LOCAL ? 0 : 5000);
     if (g !== pollGen) return;
+    if (!LOCAL) save('engineSeen', '1');     // 이 PC에서 엔진에 연결된 적이 있음(다음에 엔진이 꺼져 있으면 켜는 방법을 안내한다)
+    engineOpenMsg = '';
     if (engineOff) { engineOff = false; render(); }
     if (c.error) { setStatus(c.error, 'err'); return; }
     if (c.ready) {
@@ -933,7 +990,17 @@ function startPoll() { const g = ++pollGen; setStatus('엔진 확인 중…'); (
 
 applyRunMode();
 render();
-if (runMode === 'engine') startPoll();
+if (runMode === 'engine' && !LOCAL) {
+  // 'PC 엔진 연결'로 저장돼 있는 PC. 엔진이 켜져 있으면 연결한다.
+  // 꺼져 있을 때, 이 PC에서 엔진에 연결된 적이 없으면 안내 화면에 멈춰 서지 않고 '이 기기에서 바로 사용'으로 넘어간다.
+  const g0 = pollGen;
+  setStatus('PC 엔진 확인 중…');
+  engineConfig(3500).then(() => true, () => false).then((ok) => {
+    if (pollGen !== g0 || runMode !== 'engine') return;      // 그 사이에 직접 다른 방식을 고른 경우
+    if (ok || load('engineSeen') === '1') { startPoll(); return; }
+    autoDevice = true; runMode = 'device'; save('run', 'device'); applyRunMode(); deviceStart(false);
+  });
+} else if (runMode === 'engine') startPoll();
 else if (runMode === 'device') deviceStart(false);
 else setStatus('사용 방식을 고르세요.');
 </script>
