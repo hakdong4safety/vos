@@ -47,6 +47,10 @@
   #hint .slow { font-size: .8em; color: #FFB86B; margin-top: 16px; line-height: 1.6; }
 #hint .big { background: #F01528; border-color: #F01528; font-weight: 700; font-size: 18px; min-height: 52px; padding: 0 26px; margin-top: 16px; }
   #hint .sub { margin-top: 12px; font-size: 15px; }
+  /* 메신저 앱 안에서 열었을 때의 안내 */
+  #hint .warn { font-size: .82em; line-height: 1.5; color: #14181F; background: #FFC53D; border-radius: 12px; padding: 12px 16px; margin: 0 auto 18px; max-width: 640px; }
+  #hint .warn button { min-height: 40px; margin: 8px 4px 0; background: #14181F; border-color: #14181F; color: #fff; font-weight: 700; }
+  #hint .diag { font-size: .62em; color: #7C8797; margin-top: 14px; line-height: 1.5; word-break: break-all; }
   .choices { display: flex; flex-direction: column; gap: 14px; margin: 18px auto 0; max-width: 640px; }
   .choice { display: block; width: 100%; text-align: left; padding: 16px 20px; min-height: 0; border-radius: 14px; background: #1C222B; line-height: 1.5; }
   .choice b { display: block; font-size: 20px; color: #fff; }
@@ -69,10 +73,15 @@
   .grid.n1 { grid-template-columns: 1fr; }
   .cell { background: #161B23; border: 1px solid #2A313C; border-radius: 16px; padding: 1.6vh 1.6vw; display: flex;
     flex-direction: column; justify-content: flex-start; gap: 0.25em; overflow: hidden; word-break: normal; overflow-wrap: anywhere; }
-  .cell .lang { font-size: 18px; line-height: 1.2; color: #FF6B76; font-weight: 700; margin-bottom: auto; }
+  .cell .head { display: flex; flex-wrap: wrap; align-items: center; gap: .2em .45em; margin-bottom: auto; }
+  .cell .lang { font-size: 18px; line-height: 1.2; color: #FF6B76; font-weight: 700; }
+  /* 핵심 안전 용어: 기계 번역 문장과 별도로, 사전에 있는 낱말을 그 언어로 그대로 보여 준다 */
+  .cell .term { font-size: max(15px, 0.4em); line-height: 1.25; font-weight: 700; color: #14181F; background: #FFC53D; border-radius: 8px; padding: .06em .5em; }
   .cell .prev { font-size: 0.4em; color: #6B7686; font-weight: 500; }
   .cell .cur { font-size: 0.72em; line-height: 1.3; }
   .cell .cur.none { color: #6B7686; }
+  .cell .cur.words { color: #FFC53D; }          /* 문장 번역 없이 핵심 낱말만 보여 주는 기기 */
+  .cell .cur.old { color: #8A7A45; }
   /* 언어 이름 아래 빈 공간이 번역문을 아래로 밀어 준다. 글이 칸보다 길면 앞부분부터 보인다. */
   /* 새 문장을 번역하는 중: 지금 보이는 번역은 그대로 두고 언어 이름 옆에 점만 깜빡인다 */
   .cell .lang i { display: none; width: .6em; height: .6em; margin-left: .5em; border-radius: 50%; background: #FFE08A; vertical-align: middle; animation: vosBlink 1s infinite; }
@@ -95,7 +104,7 @@
   .dlgBtns { display: flex; gap: 10px; margin-top: 16px; justify-content: flex-end; }
   .dlgBtns .ok { background: #F01528; border-color: #F01528; font-weight: 700; }
   #hint .trline { font-size: .86em; color: #C9D2DE; margin-top: 14px; }
-  #hint .trline button { min-height: 36px; padding: 0 12px; font-size: 14px; margin-left: 8px; vertical-align: middle; }
+  #hint .trline button, #hint .note button { min-height: 36px; padding: 0 12px; font-size: 14px; margin-left: 8px; vertical-align: middle; }
   /* 실행 방식에 따라 보이는 메뉴 */
   #more { display: contents; }
   #moreBtn { display: none; }
@@ -140,7 +149,7 @@
     <label class="only-site only-desktop">실행
       <select id="run">
         <option value="device">이 기기에서 (설치 없음)</option>
-        <option value="engine">PC 엔진 연결 (번역 포함)</option>
+        <option value="engine">PC 엔진 연결 (더 정확)</option>
       </select>
     </label>
     <label class="only-device">모델 <select id="model" aria-label="음성인식 모델"></select></label>
@@ -175,7 +184,7 @@
   <div class="dlgBtns"><button id="trCancel">취소</button><button id="trOk" class="ok">적용</button></div>
 </dialog>
 <script>
-const VER = '2026-12-28e';
+const VER = '2026-12-28f';
 const $ = (id) => document.getElementById(id);
 const QS = new URLSearchParams(location.search);
 // 이 화면은 두 곳에서 열린다: (1) PC 안의 엔진 주소(127.0.0.1)  (2) 홈페이지.
@@ -187,6 +196,10 @@ const ENGINE = LOCAL ? '' : 'http://127.0.0.1:3000';
 const ENGINE_WS = LOCAL ? `ws://${location.host}` : 'ws://127.0.0.1:3000';
 const UA = navigator.userAgent;
 const MOBILE = /Android|iPhone|iPad|iPod/i.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
+const IOS = /iPhone|iPad|iPod/i.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
+// 메신저 앱 안의 화면(카카오톡 등에서 링크를 누르면 뜨는 화면)에서는 마이크·그래픽 가속·모델 저장이 막히는 일이 있다. 기본 브라우저로 열도록 안내한다.
+const INAPP = /KAKAOTALK/i.test(UA) ? '카카오톡' : /NAVER\(inapp|\bLine\/|FB_IAB|FBAN|FBAV|Instagram|BAND\/|DaumApps|; wv\)/i.test(UA) ? '앱' : '';
+const PAGE_URL = location.origin + location.pathname;
 const BASE = new URL('./', location.href).href;
 $('reviewLink').href = ENGINE + '/review';
 const stage = $('stage'), statusEl = $('status');
@@ -196,7 +209,8 @@ function load(k) { try { return localStorage.getItem('vos.' + k); } catch (e) { 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const mb = (n) => Math.round(n / 1048576);
 
-let runMode = LOCAL ? 'engine' : MOBILE ? 'device' : (load('run') || '');   // '' = 아직 고르지 않음
+// 홈페이지에서는 설치 없이 바로 쓰는 방식(device)이 기본이다. PC 엔진 연결은 위 메뉴의 [실행]에서 고른다.
+let runMode = LOCAL ? 'engine' : MOBILE ? 'device' : (load('run') || 'device');
 let engineOff = false, engineReady = false, running = false, pending = 0;
 let ws = null, ctx = null, stream = null, node = null, wake = null, devSink = null, fileRun = 0;
 let lines = [];              // {id, text, final}
@@ -231,7 +245,28 @@ const OFF_GUIDE = '이 PC에서 V.O.S 엔진이 실행되고 있지 않습니다
 const DIRECT = '<br>연결되지 않으면 <a href="http://127.0.0.1:3000">엔진 화면 바로 열기</a>를 누르세요. (같은 화면, 허용 절차 없음)';
 const WAIT = LOCAL ? '엔진을 준비하는 중…' : '이 PC의 V.O.S 엔진에 연결하는 중…<br>브라우저가 <b>로컬 네트워크 접근</b> 허용을 물으면 <b>허용</b>을 누르세요.' + DIRECT;
 const READY = '[시작]을 누르고 말하면 자막이 표시됩니다.' + (MOBILE ? '<br><button class="big" data-act="start">시작</button>' : '<br>H 키: 위 메뉴 숨기기/보이기 · 스페이스: 누르고 말하기');
-const DEV_NOTE = `<div class="note">음성과 자막은 이 기기 안에서만 처리되며 밖으로 전송되지 않습니다.<br>번역은 기계 번역이라 틀릴 수 있습니다. 중요한 지시는 통역이나 그림으로 다시 확인해 주세요.<br>v${VER}</div>`;
+const DEV_NOTE = `<div class="note">음성과 자막은 이 기기 안에서만 처리되며 밖으로 전송되지 않습니다.<br>번역은 기계 번역이라 틀릴 수 있습니다. 중요한 지시는 통역이나 그림으로 다시 확인해 주세요.<br>노란색 낱말은 핵심 안전 용어 사전에서 찾은 낱말입니다. (사전은 확인 전 초안)<br>v${VER}</div>`;
+// 메신저 앱 안에서 열었을 때: 기본 브라우저로 여는 방법을 먼저 알려 준다.
+const INAPP_NOTE = INAPP ? `<div class="warn">${INAPP} 안에서 연 화면에서는 마이크나 번역이 동작하지 않을 수 있습니다.<br><b>${IOS ? '사파리' : '크롬'}</b>에서 열어 주세요.<br><button data-act="ext">${IOS ? '사파리' : '크롬'}로 열기</button><button data-act="copy">주소 복사</button></div>` : '';
+// 준비에 실패했을 때 원인을 찾기 위한 기기 정보(화면에만 표시하며 어디로도 보내지 않는다)
+function diag() {
+  const c = dev.cap || {};
+  const os = IOS ? '아이폰·아이패드' : /Android/i.test(UA) ? '안드로이드 ' + ((UA.match(/Android ([\d.]+)/) || [])[1] || '') : /Windows/.test(UA) ? '윈도우' : /Mac/.test(UA) ? '맥' : '기타';
+  const br = INAPP ? INAPP + ' 안 화면' : /SamsungBrowser/i.test(UA) ? '삼성 인터넷' : /Edg\//.test(UA) ? '엣지' : /Whale\//.test(UA) ? '웨일' : /CriOS|Chrome\//.test(UA) ? '크롬' : /Firefox|FxiOS/.test(UA) ? '파이어폭스' : /Safari\//.test(UA) ? '사파리' : '기타';
+  const ver = (UA.match(/(?:SamsungBrowser|Edg|Whale|CriOS|Chrome|FxiOS|Firefox|Version)\/(\d+)/) || [])[1] || '';
+  return `${os} · ${br} ${ver} · 그래픽 가속 ${c.gpu ? (c.f16 ? '가능' : '가능(16비트 계산 불가)') : '불가'}` + (navigator.deviceMemory ? ` · 메모리 ${navigator.deviceMemory}GB 이상` : '') + ` · v${VER}`;
+}
+// 문장 번역을 쓸 수 없는 이유와 해결 방법
+function whyNoTr() {
+  const c = dev.cap || {};
+  if (dev.trCap) return '문장 번역이 꺼져 있습니다.<button data-act="tron">문장 번역 다시 시도</button>';
+  if (c.gpu && c.f16) return '호환 방식에서는 문장 번역을 쓸 수 없습니다.<button data-act="gpu">그래픽 가속으로 다시 시도</button>';
+  const what = c.gpu ? '번역 모델에 필요한 그래픽 기능(16비트 계산)' : '그래픽 가속(WebGPU)';
+  const where = IOS ? '아이폰·아이패드는 iOS 26 이상의 사파리에서 문장 번역이 됩니다.'
+    : MOBILE ? '문장 번역은 그래픽 가속이 되는 휴대폰(아이폰 iOS 26 이상, 일부 안드로이드의 크롬)이나 PC의 크롬·엣지에서 됩니다.' : '크롬·엣지 최신판에서 열어 주세요.';
+  return `이 기기의 브라우저에서는 ${what}이 지원되지 않아 문장 번역을 쓸 수 없습니다. ${where}`;
+}
+function hasGloss() { return (((dev.terms && dev.terms.gloss) || glossList || []).length) > 0; }
 const CHOOSE = '<b style="color:#fff">사용 방식을 고르세요.</b><div class="choices">'
   + '<button class="choice main" data-act="device"><b>이 기기에서 바로 사용</b><span>설치 없이 한국어 자막과 번역 자막을 표시합니다. 처음 한 번 모델을 내려받습니다.</span></button>'
   + '<button class="choice" data-act="engine"><b>PC 엔진에 연결</b><span>이 PC에서 ‘IPARK V.O.S 시작’을 실행해 둔 경우에 씁니다. 더 정확한 음성인식 모델로 자막과 번역을 표시합니다.</span></button></div>';
@@ -239,6 +274,9 @@ function idleHtml() {
   if (running) return '듣는 중…';
   if (!runMode) return CHOOSE;
   if (runMode === 'engine') return engineOff ? OFF_GUIDE : engineReady ? READY : WAIT;
+  return INAPP_NOTE + deviceHtml();
+}
+function deviceHtml() {
   const note = (dev.note ? `<div class="note">${esc(dev.note)}</div>` : '') + (dev.trNote ? `<div class="note">${esc(dev.trNote)}</div>` : '') + DEV_NOTE;
   if (dev.state === 'ask') {
     const wifi = MOBILE ? '<br>와이파이 연결을 권장합니다.' : '';
@@ -255,25 +293,51 @@ function idleHtml() {
     const slow = lag > 1.2 ? `<div class="slow">이 기기에서는 처리가 느려 자막이 늦게 표시됩니다. (${st.sec}초 분량의 말을 받아쓰는 데 ${Math.round(st.ms / 1000)}초)`
       + (light && dev.plan.m.id !== light.id ? `<br><button class="big" data-act="lighter">${esc(light.short || light.name)}로 바꾸기</button>`
         : '<br>다른 앱과 탭을 닫고 다시 열어 보세요. 그래도 느리면 성능이 더 좋은 기기가 필요합니다.') + '</div>' : '';
+    // 처리가 충분히 빠른 기기(말한 시간의 절반 이내)에는 더 정확한 모델로 바꾸는 단추를 바로 보여 준다.
     const tip = !slow && dev.plan.m.id !== top.id && top.variants.webgpu && dev.cap.gpu && dev.cap.f16 && !$('nogpu').checked
-      ? `<div class="note">더 정확하게 받아쓰려면 [설정] → 모델에서 ‘${esc(top.name)}’을 고르세요. (약 ${mb(top.variants.webgpu.bytes)}MB, 메모리가 넉넉한 기기 권장)</div>` : '';
+      ? `<div class="note">더 정확하게 받아쓰려면 ‘${esc(top.name)}’ 모델을 쓰세요. (약 ${mb(top.variants.webgpu.bytes)}MB, 메모리가 넉넉한 기기 권장)`
+        + (lag > 0 && lag < 0.5 ? `<button data-act="better">${esc(top.short || top.name)}로 바꾸기</button>` : ' [설정] → 모델에서 고를 수 있습니다.') + '</div>' : '';
     // 번역 상태: 어떤 언어로 표시하는지, 왜 번역이 없는지 알려 준다.
     const trI = dev.info && dev.info.tr;
     let trLine = '';
-    if (langs.length) trLine = `<div class="trline">번역: ${langs.map(l => esc(l.name)).join(' · ')}<button data-act="langs">바꾸기</button></div>`
+    if (dev.words && langs.length) trLine = `<div class="trline">핵심 낱말 번역: ${langs.map(l => esc(l.name)).join(' · ')}<button data-act="langs">바꾸기</button></div>`
+      + `<div class="note">${whyNoTr()}<br>대신 자막에 나온 핵심 안전 낱말(안전모, 추락 등)을 사전으로 번역해 표시합니다.</div>`;
+    else if (langs.length) trLine = `<div class="trline">번역: ${langs.map(l => esc(l.name)).join(' · ')}<button data-act="langs">바꾸기</button></div>`
       + (trI && trI.ms > 6000 ? `<div class="slow">이 기기에서는 번역이 늦게 표시됩니다. (한 문장에 약 ${Math.round(trI.ms / 1000)}초) 번역 언어 수를 줄이면 빨라집니다.</div>` : '');
     else if (dev.trCap) trLine = `<div class="trline">번역 꺼짐<button data-act="langs">번역 켜기</button></div>`;
-    else if (dev.manifest.translate) trLine = `<div class="note">이 기기는 그래픽 가속을 쓸 수 없어 번역 없이 한국어 자막만 표시합니다.</div>`;
+    else if (dev.manifest.translate) trLine = `<div class="trline">한국어 자막만 표시` + (hasGloss() ? '<button data-act="langs">핵심 낱말 번역 켜기</button>' : '') + `</div><div class="note">${whyNoTr()}</div>`;
     const spec = `<div class="note">${dev.plan.v === 'webgpu' ? '그래픽 가속' : '호환 방식(느림)'}` + (st && st.ms ? ` · ${st.sec}초 분량 받아쓰기 ${(st.ms / 1000).toFixed(1)}초` : '')
       + (trI && trI.ok ? ` · 번역 한 문장 ${(trI.ms / 1000).toFixed(1)}초` : '') + ` · 현장 용어 ${dev.info.keywords}개</div>`;
     return READY + trLine + slow + tip + spec + note;
   }
-  if (dev.state === 'fail') return `준비하지 못했습니다.<br><span class="err">${esc(dev.err)}</span><br><button class="big" data-act="retry">다시 시도</button>${note}`;
+  if (dev.state === 'fail') return `준비하지 못했습니다.<br><span class="err">${esc(dev.err)}</span><br><button class="big" data-act="retry">다시 시도</button>`
+    + `<div class="diag">기기 정보: ${esc(diag())}<br>계속 안 되면 이 화면을 캡처해 담당자에게 보내 주세요.</div>${note}`;
   return `<span id="progMsg">${esc(dev.msg || '준비 중…')}</span><div class="prog"><i id="progBar" style="width:${dev.pct}%"></i></div>${note}`;
 }
 
 let langs = [];              // [{code, name}] 번역 언어. 비어 있으면 한국어 자막만 표시
 function el(cls, text) { const d = document.createElement('div'); d.className = cls; if (text !== undefined) d.textContent = text; return d; }
+// 핵심 안전 용어 사전(terms.json 의 gloss): 한국어 문장에 나온 용어를 찾아 언어별 낱말을 돌려준다.
+// 긴 용어가 짧은 용어를 포함하면(타워크레인 ⊃ 크레인) 긴 것만 남긴다.
+let glossList = null;
+fetch(BASE + 'terms.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).then(t => { if (t && Array.isArray(t.gloss)) { glossList = t.gloss; if (lines.length) render(); } }).catch(() => {});
+function glossHits(text) {
+  const G = (dev.terms && dev.terms.gloss) || glossList;
+  if (!G || !text) return [];
+  // 위치는 모두 '띄어쓰기를 뺀 글'을 기준으로 센다(겹침 판정과 순서가 어긋나지 않게).
+  const squeeze = (s) => s.replace(/\s+/g, '');
+  const flat = squeeze(text), found = [];
+  for (const g of G) for (const k of g.k) {
+    const kf = squeeze(k), i = text.indexOf(k);
+    let at = i >= 0 ? squeeze(text.slice(0, i)).length : -1;
+    if (at < 0 && kf.length > 2) at = flat.indexOf(kf);   // 띄어쓰기가 다르게 받아써진 경우(안전 고리 / 안전고리)
+    if (at >= 0) { found.push({ at, len: kf.length, t: g.t }); break; }
+  }
+  found.sort((a, b) => b.len - a.len);
+  const kept = [];
+  for (const f of found) if (!kept.some(o => f.at >= o.at && f.at + f.len <= o.at + o.len)) kept.push(f);
+  return kept.sort((a, b) => a.at - b.at).slice(0, MOBILE && !dev.words ? 3 : 5);
+}
 function renderMulti(show, busyNote) {
   const cur = show[show.length - 1] || { text: '', final: true };
   const ko = el('ko' + (cur.final ? '' : ' partial'), cur.text);
@@ -284,11 +348,26 @@ function renderMulti(show, busyNote) {
   const parts = lines.filter(l => l.final && l.trParts).flatMap(l => l.trParts.filter(Boolean));
   const last = parts[parts.length - 1], prev = parts[parts.length - 2];
   const lastFinal = [...lines].reverse().find(l => l.final);
-  const waiting = lastFinal && !lastFinal.trDone && !lastFinal.trSkip;    // 최신 문장의 번역이 아직 다 안 온 상태
+  const wordsOnly = runMode === 'device' && dev.words;   // 문장 번역을 쓸 수 없는 기기: 핵심 낱말만 사전으로 번역해 보여 준다
+  const waiting = !wordsOnly && lastFinal && !lastFinal.trDone && !lastFinal.trSkip;    // 최신 문장의 번역이 아직 다 안 온 상태
+  let hits = glossHits(lastFinal ? lastFinal.text : ''), old = false;   // 방금 확정된 한국어 문장의 핵심 용어(번역을 기다리지 않고 바로 표시)
+  if (wordsOnly && !hits.length) {   // 최신 문장에 핵심 낱말이 없으면 바로 앞 두 문장의 낱말을 흐리게 남겨 둔다
+    for (const l of lines.filter(x => x.final).slice(-3, -1).reverse()) { const h = glossHits(l.text); if (h.length) { hits = h; old = true; break; } }
+  }
   langs.forEach((L) => {
     const cell = el('cell' + (waiting ? ' wait' : ''));
     cell.lang = L.code;
-    const lg = el('lang', L.name); lg.appendChild(document.createElement('i')); cell.appendChild(lg);
+    const head = el('head');
+    const lg = el('lang', L.name); lg.appendChild(document.createElement('i')); head.appendChild(lg);
+    if (wordsOnly) {
+      cell.appendChild(head);
+      const w = hits.map(h => h.t[L.code]).filter(Boolean);
+      cell.appendChild(el('cur' + (w.length ? ' words' + (old ? ' old' : '') : ' none'), w.length ? w.join(' · ') : '—'));
+      grid.appendChild(cell);
+      return;
+    }
+    for (const h of hits) if (h.t[L.code]) { const s = document.createElement('span'); s.className = 'term'; s.textContent = h.t[L.code]; head.appendChild(s); }
+    cell.appendChild(head);
     if (prev && prev[L.code]) cell.appendChild(el('prev', prev[L.code]));
     const has = !!(last && last[L.code]);
     cell.appendChild(el('cur' + (has ? '' : ' none'), has ? last[L.code] : '…'));
@@ -356,7 +435,7 @@ function onServer(m) {
 }
 
 // ---------------- 기기 단독 방식: 브라우저 안의 음성인식 엔진 ----------------
-const dev = { state: 'idle', worker: null, manifest: null, terms: null, cap: null, plan: null, bytes: 0, pct: 0, msg: '', note: '', err: '', info: null, turn: 1, cached: false, gen: 0,
+const dev = { state: 'idle', worker: null, manifest: null, terms: null, cap: null, plan: null, bytes: 0, pct: 0, msg: '', note: '', err: '', info: null, turn: 1, cached: false, gen: 0, words: false,
   asrBytes: 0, trBytes: 0, trCap: false, trOn: false, trCached: true, trLangs: [], trNote: '', lastFix: 0 };
 // 번역 언어: 저장해 둔 선택(없으면 기본값)에서 이 홈페이지가 지원하는 언어만, 최대 개수까지
 function trSel() {
@@ -396,12 +475,24 @@ async function isCachedTr(TR) {
   } catch (e) { return false; }
 }
 function stopWorker() { if (dev.worker) { try { dev.worker.terminate(); } catch (e) {} dev.worker = null; } }
-function devFail(msg) { save('loading', ''); stopWorker(); dev.state = 'fail'; dev.err = msg; engineReady = false; $('start').disabled = true; if (running) stop(); render(); setStatus('준비 실패: ' + msg, 'err'); }
+// 내려받기·연결 오류인지 가린다. 이런 오류는 기기 탓이 아니므로 호환 방식으로 낮추지 않고 다시 시도하게 한다.
+const isNetErr = (s) => /Failed to fetch|NetworkError|Load failed|network|내려받기 실패|ERR_|fetch/i.test(String(s || ''));
+const koErr = (s) => isNetErr(s) ? '홈페이지에서 파일을 받지 못했습니다. 인터넷 연결을 확인하고 [다시 시도]를 눌러 주세요. 받던 파일은 이어서 받습니다. (' + String(s).slice(0, 80) + ')' : String(s || '알 수 없는 오류');
+// 모델을 메모리에 올리는 동안 '올리는 중' 표시를 저장해 둔다. 표시가 남은 채 다시 열리면 메모리 부족 등으로 화면이 꺼진 것으로 본다.
+// 사용자가 새로 고치거나 다른 앱으로 넘어간 경우는 중단으로 보지 않도록, 화면이 보이는 동안에만 표시를 남긴다.
+function markLoading() {
+  const vis = document.visibilityState === 'visible';
+  save('loading', vis && dev.loadMark ? dev.loadMark : ''); save('trLoading', vis && dev.trMark ? '1' : '');
+}
+function clearMarks() { dev.loadMark = ''; dev.trMark = false; save('loading', ''); save('trLoading', ''); }
+document.addEventListener('visibilitychange', markLoading);
+addEventListener('pagehide', () => { save('loading', ''); save('trLoading', ''); });
+function devFail(msg) { clearMarks(); stopWorker(); dev.state = 'fail'; dev.err = msg; engineReady = false; $('start').disabled = true; if (running) stop(); else wakeOff(); render(); setStatus('준비 실패: ' + msg, 'err'); }
 async function deviceStart(consent, noGpu) {
   const gen = ++dev.gen;
   try {
     if (running) stop();
-    stopWorker(); engineReady = false; $('start').disabled = true; pending = 0; langs = [];
+    stopWorker(); engineReady = false; $('start').disabled = true; pending = 0; langs = []; dev.words = false; dev.loadMark = ''; dev.trMark = false;
     dev.state = 'check'; dev.err = ''; dev.pct = 0; dev.msg = '기기 확인 중…'; render(); setStatus('준비 중…');
     if (!window.Worker || !window.WebAssembly) throw new Error('이 브라우저는 지원하지 않습니다. 크롬·엣지·사파리·삼성 인터넷 최신판으로 열어 주세요.');
     if (!dev.manifest) dev.manifest = await (await fetch(BASE + 'manifest.json', { cache: 'no-cache' })).json();
@@ -421,11 +512,21 @@ async function deviceStart(consent, noGpu) {
     if (crashed) {
       const [cm, cv] = crashed.split('/');
       if (cm !== dev.manifest.mobileDefault) { save('model', dev.manifest.mobileDefault); dev.note = '지난번에 모델을 불러오다 중단되어 가벼운 모델로 바꿨습니다. 설정의 [모델]에서 다시 바꿀 수 있습니다.'; }
-      else if (cv === 'webgpu') { $('nogpu').checked = true; save('nogpu', '1'); dev.note = '지난번에 모델을 불러오다 중단되어 호환 방식으로 바꿨습니다.'; }
+      else if (cv === 'webgpu') {
+        // 호환 방식에서는 문장 번역을 쓸 수 없다. 한 번 중단된 것으로는 낮추지 않고, 두 번 이어서 중단될 때만 낮춘다.
+        const n = Number(load('crash') || 0) + 1; save('crash', n);
+        if (n >= 2) { save('crash', 0); $('nogpu').checked = true; save('nogpu', '1'); dev.note = '모델을 불러오다 두 번 중단되어 호환 방식으로 바꿨습니다.'; }
+        else dev.note = '지난번에 모델을 불러오다 중단되었습니다. 다른 앱과 탭을 닫아 두면 더 잘 됩니다.';
+      }
     }
     // 메모리가 넉넉할 때만 큰 모델을 기본으로 한다. (메모리를 알 수 없으면 휴대폰은 가벼운 모델, PC는 큰 모델)
     const roomy = (navigator.deviceMemory || (MOBILE ? 0 : 8)) >= 8;
-    const want = load('model') || (roomy ? dev.manifest.models[0].id : dev.manifest.mobileDefault);
+    let want = load('model') || (roomy ? dev.manifest.models[0].id : dev.manifest.mobileDefault);
+    // 지난번에 번역 모델을 올리다 중단됐고 큰 음성인식 모델을 쓰던 중이면, 번역을 끄기 전에 먼저 음성인식 모델을 가벼운 것으로 낮춘다(번역 우선).
+    if (!dev.trChecked && load('trLoading') && want !== dev.manifest.mobileDefault) {
+      save('trLoading', ''); save('model', dev.manifest.mobileDefault); want = dev.manifest.mobileDefault;
+      dev.note = '지난번에 번역 모델을 불러오다 중단되어 가벼운 음성인식 모델로 바꿨습니다. 설정의 [모델]에서 다시 바꿀 수 있습니다.';
+    }
     const plan = pickPlan(want, noGpu || $('nogpu').checked);
     if (!plan) throw new Error('이 기기에서 실행할 수 있는 모델이 없습니다.');
     if (!dev.note && plan.v === 'wasm') dev.note = '그래픽 가속 없이 실행합니다. 처리 속도가 느려 자막이 늦게 표시됩니다.';
@@ -439,11 +540,12 @@ async function deviceStart(consent, noGpu) {
       if (load('trLoading')) {
         save('trLoading', '');
         const fails = Number(load('trFail') || 0) + 1; save('trFail', fails);
-        if (fails >= 2 && load('tr') !== 'off') { save('tr', 'off'); save('trFail', 0); dev.trNote = '번역 모델을 불러오다 두 번 중단되어 번역을 껐습니다. [설정] → 번역 언어에서 다시 켤 수 있습니다.'; }
+        // 'words' = 문장 번역 모델은 올리지 않고 핵심 낱말만 사전으로 번역한다
+        if (fails >= 2 && !['off', 'words'].includes(load('tr'))) { save('tr', 'words'); save('trFail', 0); dev.trNote = '번역 모델을 불러오다 두 번 중단되어 문장 번역을 껐습니다.'; }
       }
-      if (dev.trCap && load('tr') === null && navigator.deviceMemory && navigator.deviceMemory < 4) { save('tr', 'off'); dev.trNote = '메모리가 적은 기기라 번역을 꺼 두었습니다. [설정] → 번역 언어에서 켤 수 있습니다.'; }
+      if (dev.trCap && load('tr') === null && navigator.deviceMemory && navigator.deviceMemory < 4) { save('tr', 'words'); dev.trNote = '메모리가 적은 기기라 문장 번역을 꺼 두었습니다.'; }
     }
-    dev.trLangs = dev.trCap && load('tr') !== 'off' ? trSel() : [];
+    dev.trLangs = dev.trCap && !['off', 'words'].includes(load('tr')) ? trSel() : [];
     dev.trOn = dev.trLangs.length > 0;
     dev.trBytes = dev.trOn ? TR.bytes : 0;
     dev.cached = await isCached(plan);
@@ -451,10 +553,11 @@ async function deviceStart(consent, noGpu) {
     if (gen !== dev.gen) return;
     if (!consent && (!dev.cached || !dev.trCached)) { dev.state = 'ask'; render(); setStatus('모델을 내려받으면 사용할 수 있습니다.'); return; }
     startWorker(plan);
-  } catch (e) { if (gen === dev.gen) devFail(e.message || String(e)); }
+  } catch (e) { if (gen === dev.gen) devFail(koErr(e && e.message || e)); }
 }
 function startWorker(plan) {
   dev.state = 'loading'; dev.pct = 0; dev.msg = '준비 중…'; render();
+  wakeOn();   // 모델을 내려받는 동안 화면이 꺼져 내려받기가 끊기지 않게 한다
   const v = plan.m.variants[plan.v], st = dev.manifest.selftest;
   let w;
   try { w = dev.worker = new Worker(`${BASE}vos-engine.js?v=${VER}`, { type: 'module' }); }
@@ -464,13 +567,16 @@ function startWorker(plan) {
   const TR = dev.manifest.translate;
   w.postMessage({ t: 'load', cfg: { base: BASE, lib: BASE + 'lib/', modelBase: BASE + 'models/', manifest: { files: dev.manifest.files, assets: dev.manifest.assets || '' }, model: plan.m.id, device: plan.v, dtype: v.dtype, ext: !!v.ext,
     bytes: v.bytes, terms: dev.terms, selftest: st ? { url: BASE + st.file, expect: st.expect } : null, debug: QS.has('debug'),
+    // 확신도(낱말별 평균 로그확률)가 이 값보다 낮은 문장은 소음을 듣고 지어낸 글로 보고 자막으로 내지 않는다.
+    // 2026-12-28 현장 녹음 9토막(약 30문장) 측정: 알아들은 문장 -0.23 ~ -0.93, 지어낸 문장 -1.46 ~ -1.64. 공개 음성인식 프로그램의 기본값(-1.0)과 같게 둔다.
+    minLogprob: QS.has('lp') ? Number(QS.get('lp')) : -1,
     tr: dev.trOn ? { model: TR.id, dtype: TR.dtype, ext: !!TR.ext, src: TR.src, bytes: TR.bytes, langs: dev.trLangs, keep: QS.has('debug') ? 50 : 2, tags: Object.fromEntries(TR.langs.map(l => [l.code, l.tag])) } : null } });
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
 }
 function progress() { const a = $('progMsg'), b = $('progBar'); if (a && b) { a.textContent = dev.msg; b.style.width = dev.pct + '%'; } else if (!running) render(); }
 function readyStatus() {
   const i = dev.info, p = dev.plan, s = i.selftest;
-  setStatus(`준비됨 · ${p.m.short || p.m.name}` + (langs.length ? ` · 번역 ${langs.map(l => l.name).join(', ')}` : ' · 번역 없음')
+  setStatus(`준비됨 · ${p.m.short || p.m.name}` + (langs.length ? ` · ${dev.words ? '핵심 낱말 번역' : '번역'} ${langs.map(l => l.name).join(', ')}` : ' · 번역 없음')
     + (s && !s.ok ? ' · 자가 점검 불일치(인식 품질이 낮을 수 있음)' : ''), s && !s.ok ? 'err' : '');
 }
 function onDevice(m) {
@@ -482,18 +588,25 @@ function onDevice(m) {
     dev.pct = all ? ((isTr ? dev.asrBytes : 0) + frac * size) / all * 100 : 0;
     dev.msg = `${isTr ? '번역 모델' : '음성인식 모델'} ${cached ? '불러오는 중' : '내려받는 중'} ${Math.round(frac * 100)}%` + (cached ? '' : ` (${mb(m.loaded)} / ${mb(total)}MB)`);
     // 이 뒤에 화면이 꺼지면(메모리 부족 등) 다음에 가벼운 구성으로 낮춘다
-    if (m.total > 0 && m.loaded >= m.total && m.total >= size * 0.98) { if (isTr) save('trLoading', '1'); else save('loading', dev.plan.m.id + '/' + dev.plan.v); }
+    if (m.total > 0 && m.loaded >= m.total && m.total >= size * 0.98) { if (isTr) dev.trMark = true; else dev.loadMark = dev.plan.m.id + '/' + dev.plan.v; markLoading(); }
     setStatus(dev.msg); progress();
   }
-  else if (m.t === 'asrReady') save('loading', '');
+  else if (m.t === 'asrReady') { dev.loadMark = ''; markLoading(); }
   else if (m.t === 'ready') {
-    save('loading', ''); save('trLoading', '');
+    clearMarks(); save('crash', 0);
     if (m.selftest && !m.selftest.ok && dev.plan.v === 'webgpu') { dev.note = '그래픽 가속 결과가 올바르지 않아 호환 방식으로 바꿨습니다.'; deviceStart(true, true); return; }
     dev.state = 'ready'; dev.info = m; engineReady = true; $('start').disabled = false;
+    dev.words = false;
     if (m.tr && m.tr.ok) { save('trFail', 0); langs = langObjs(dev.trLangs); }
-    else { langs = []; if (m.tr && m.tr.err) dev.trNote = '번역을 준비하지 못해 한국어 자막만 표시합니다. (' + m.tr.err + ')'; }
+    else {
+      langs = [];
+      if (m.tr && m.tr.err) dev.trNote = '문장 번역을 준비하지 못했습니다. (' + m.tr.err + ')';
+      // 문장 번역을 쓸 수 없는 기기(그래픽 가속 없음 등)에서도 핵심 안전 낱말은 사전으로 번역해 보여 준다.
+      const w = dev.manifest.translate && load('tr') !== 'off' && hasGloss() && (!dev.trCap || dev.trOn || load('tr') === 'words') ? trSel() : [];
+      if (w.length) { langs = langObjs(w); dev.words = true; }
+    }
     if (QS.has('debug')) console.log('V.O.S ready', JSON.stringify(m));
-    if (!running) { render(); readyStatus(); }
+    if (!running) { wakeOff(); render(); readyStatus(); }
   }
   else if (m.t === 'broken') {   // 엔진이 계속 오류를 낸다(그래픽 장치를 잃은 경우 등): 한 번은 스스로 다시 준비한다
     if (QS.has('debug')) console.log('V.O.S broken', m.msg);
@@ -501,9 +614,10 @@ function onDevice(m) {
     else devFail('엔진이 계속 중단됩니다. 다른 앱과 탭을 닫고 화면을 새로 고쳐 주세요. (' + m.msg + ')');
   }
   else if (m.t === 'fail') {
-    save('loading', ''); save('trLoading', '');
-    if (dev.plan.v === 'webgpu') { dev.note = '그래픽 가속을 쓸 수 없어 호환 방식으로 바꿨습니다.'; deviceStart(true, true); return; }
-    devFail(m.msg);
+    clearMarks();
+    if (QS.has('debug')) console.log('V.O.S fail', m.msg);
+    if (dev.plan.v === 'webgpu' && !isNetErr(m.msg)) { dev.note = '그래픽 가속을 쓸 수 없어 호환 방식으로 바꿨습니다.'; deviceStart(true, true); return; }
+    devFail(koErr(m.msg));
   }
   else if (m.t === 'final' || m.t === 'drop' || m.t === 'error' || m.t === 'tr') { if (QS.has('debug')) console.log('V.O.S', JSON.stringify(m)); onServer(m); }
   else if (m.t === 'warn' && QS.has('debug')) console.log('V.O.S warn', m.msg);
@@ -615,6 +729,7 @@ async function wakeOn() { try { if (navigator.wakeLock && (!wake || wake.release
 function wakeOff() { try { if (wake) wake.release(); } catch (e) {} wake = null; }
 // 다른 앱에 다녀오면 휴대폰이 마이크를 끊는 일이 있다. 돌아왔을 때 다시 잇고, 안 되면 정지하고 알린다.
 document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && !running && runMode === 'device' && dev.state === 'loading') wakeOn();   // 모델을 받는 중에 다른 앱에 다녀온 경우
   if (!running || document.visibilityState !== 'visible') return;
   wakeOn();
   if (fileRun) return;
@@ -706,17 +821,19 @@ async function playFile(file) {
 function openLangs() {
   const TR = dev.manifest && dev.manifest.translate, list = $('trList'), max = TR ? (TR.max || 4) : 4;
   if (!TR) return;
-  const cur = dev.trCap && load('tr') !== 'off' ? trSel() : [];
+  const can = dev.trCap || hasGloss();   // 문장 번역을 쓸 수 없는 기기도 핵심 낱말 번역의 언어는 고를 수 있다
+  const cur = !can ? [] : langs.length ? langs.map(l => l.code) : load('tr') === 'off' ? [] : trSel();
   $('trDesc').textContent = dev.trCap ? `자막을 번역해 함께 표시할 언어를 고르세요. (최대 ${max}개, 모두 끄면 한국어 자막만 표시)`
+    : can ? `이 기기는 문장 번역을 쓸 수 없어, 고른 언어로 핵심 안전 낱말만 번역해 표시합니다. (최대 ${max}개, 모두 끄면 한국어 자막만 표시)`
     : '이 기기는 그래픽 가속을 쓸 수 없어 번역을 쓸 수 없습니다. 최신 크롬·엣지·사파리가 설치된 다른 기기에서 열어 주세요.';
   list.textContent = '';
   for (const l of TR.langs) {
     const lab = document.createElement('label'), box = document.createElement('input'), name = document.createElement('span'), ko = document.createElement('small');
-    box.type = 'checkbox'; box.value = l.code; box.checked = cur.includes(l.code); box.disabled = !dev.trCap;
+    box.type = 'checkbox'; box.value = l.code; box.checked = cur.includes(l.code); box.disabled = !can;
     name.textContent = l.name; name.lang = l.code; ko.textContent = l.ko || '';
     lab.append(box, name, ko); list.appendChild(lab);
   }
-  $('trWarn').hidden = true; $('trOk').disabled = !dev.trCap;
+  $('trWarn').hidden = true; $('trOk').disabled = !can;
   list.onchange = (e) => {
     const on = [...list.querySelectorAll('input:checked')];
     if (on.length > max) { e.target.checked = false; $('trWarn').textContent = `한 화면에 ${max}개 언어까지 표시합니다.`; $('trWarn').hidden = false; } else $('trWarn').hidden = true;
@@ -733,7 +850,22 @@ function applyLangs() {
   if (codes.length && loaded) {   // 번역 모델이 이미 올라와 있으면 언어만 바꾼다
     dev.trLangs = codes; langs = langObjs(codes); dev.worker.postMessage({ t: 'langs', langs: codes });
     lines.forEach(l => { delete l.trParts; delete l.trDone; delete l.trSkip; }); render(); readyStatus();
+  } else if (dev.state === 'ready' && !dev.trCap) {   // 문장 번역을 쓸 수 없는 기기: 핵심 낱말 번역의 언어만 바꾼다(엔진은 그대로)
+    dev.words = codes.length > 0 && hasGloss(); langs = dev.words ? langObjs(codes) : [];
+    render(); readyStatus();
   } else if (runMode === 'device') deviceStart(false);
+}
+// 메신저 앱 안에서 열었을 때 기본 브라우저로 넘기기
+function copyUrl() {
+  const done = (ok) => setStatus(ok ? '주소를 복사했습니다. ' + (IOS ? '사파리' : '크롬') + ' 주소창에 붙여 넣어 주세요.' : '주소: ' + PAGE_URL, ok ? 'live' : '');
+  try { navigator.clipboard.writeText(PAGE_URL).then(() => done(true), () => done(false)); } catch (e) { done(false); }
+}
+function openExternal() {
+  if (/KAKAOTALK/i.test(UA)) location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(PAGE_URL);
+  else if (/\bLine\//i.test(UA)) location.href = PAGE_URL + '?openExternalBrowser=1';
+  else if (/Android/i.test(UA)) location.href = 'intent://' + PAGE_URL.replace(/^https?:\/\//, '') + '#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=' + encodeURIComponent(PAGE_URL) + ';end';
+  else { copyUrl(); return; }
+  setTimeout(() => setStatus('브라우저가 열리지 않으면 [주소 복사]를 누른 뒤 ' + (IOS ? '사파리' : '크롬') + ' 주소창에 붙여 넣어 주세요.'), 1500);
 }
 $('trBtn').onclick = openLangs;
 $('trCancel').onclick = closeLangs;
@@ -757,9 +889,14 @@ stage.addEventListener('click', (e) => {
   if (a === 'device' || a === 'engine') setRun(a);
   else if (a === 'download' || a === 'retry') deviceStart(true);
   else if (a === 'lighter') { save('model', dev.manifest.mobileDefault); dev.note = ''; deviceStart(false); }
+  else if (a === 'better') { save('model', dev.manifest.models[0].id); dev.note = ''; deviceStart(false); }
   else if (a === 'langs') openLangs();
   else if (a === 'start') { if (!running && engineReady) start(); }
   else if (a === 'notr') { save('tr', 'off'); dev.trNote = ''; deviceStart(true); }
+  else if (a === 'tron') { save('tr', 'on'); save('trFail', 0); dev.trNote = ''; deviceStart(false); }
+  else if (a === 'gpu') { $('nogpu').checked = false; save('nogpu', '0'); dev.note = ''; deviceStart(false); }
+  else if (a === 'ext') openExternal();
+  else if (a === 'copy') copyUrl();
 });
 function setPtt(v) { pttDown = v; $('ptt').classList.toggle('down', v); }
 $('ptt').onpointerdown = (e) => { e.preventDefault(); setPtt(true); };

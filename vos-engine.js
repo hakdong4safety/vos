@@ -11,33 +11,41 @@ let repl = [], easy = [], initIds = null, sotId = null;
 // 모델은 '그래프(.onnx) + 가중치(.onnx_data)' 두 파일로 나뉘어 있고, 가중치의 조각은 목록(manifest)의 base 이름으로 올라가 있다.
 let ASSET_Q = '';   // 모델 파일 판 번호(브라우저가 예전 조각을 다시 쓰지 않게 주소에 붙인다)
 function partsResponse(url, meta) {
-  const n = meta.parts;
-  let i = 0, reader = null;
-  const q = [];   // 미리 받기 시작한 조각(최대 2개)
-  const want = () => {
-    while (q.length < 2 && i + q.length < n) {
-      const k = i + q.length;
-      const p = fetch(`${url}.part${k}${ASSET_Q}`).then((r) => { if (!r.ok) throw new Error(`내려받기 실패(${r.status}): ${url.split('/').pop()} ${k + 1}/${n}`); return r; });
-      p.catch(() => {});
-      q.push(p);
-    }
-  };
+  const n = meta.parts, name = url.split('/').pop();
+  let next = 0;            // 다음에 꺼낼 조각 번호
+  let reader = null, sent = 0, skip = 0, tries = 0, total = 0;   // sent: 지금 조각에서 이미 넘긴 바이트 수
+  const q = [];            // 미리 받기 시작한 조각(최대 2개)
+  const open = (k) => fetch(`${url}.part${k}${ASSET_Q}`).then((r) => { if (!r.ok) throw new Error(`내려받기 실패(${r.status}): ${name} ${k + 1}/${n}`); return r; });
+  const want = () => { while (q.length < 2 && next + q.length < n) { const p = open(next + q.length); p.catch(() => {}); q.push(p); } };
   const stream = new ReadableStream({
     async pull(ctrl) {
-      try {
-        for (;;) {
+      for (;;) {
+        try {
           if (!reader) {
+            if (next >= n) {
+              if (total !== meta.size) ctrl.error(new Error(`내려받기 실패: ${name} 크기가 맞지 않습니다(${total}/${meta.size}).`)); else ctrl.close();
+              return;
+            }
             want();
-            if (!q.length) { ctrl.close(); return; }
-            const r = await q.shift(); i++;
-            reader = r.body.getReader();
+            const r = await q.shift(); next++;
+            reader = r.body.getReader(); skip = sent;   // 다시 받는 조각이면 이미 넘긴 만큼 건너뛴다
             want();
           }
           const { done, value } = await reader.read();
-          if (done) { reader = null; continue; }
-          ctrl.enqueue(value); return;
+          if (done) { reader = null; sent = 0; tries = 0; continue; }
+          let v = value;
+          if (skip > 0) { if (v.length <= skip) { skip -= v.length; continue; } v = v.subarray(skip); skip = 0; }
+          sent += v.length; total += v.length;
+          ctrl.enqueue(v); return;
+        } catch (e) {
+          // 연결이 잠깐 끊긴 경우: 받던 조각만 다시 받아 이어 붙인다(조각마다 최대 3번). 휴대폰 회선에서 처음부터 다시 받는 일을 줄인다.
+          if (reader) { try { reader.cancel(); } catch (e2) {} reader = null; next--; }
+          q.length = 0;
+          if (++tries > 3) { ctrl.error(e); return; }
+          post({ t: 'warn', msg: `다시 받는 중(${tries}/3): ${name} ${next + 1}/${n}` });
+          await new Promise((res) => setTimeout(res, 700 * tries * tries));
         }
-      } catch (e) { ctrl.error(e); }
+      }
     },
   });
   return new Response(stream, { status: 200, headers: { 'content-length': String(meta.size), 'content-type': meta.type || 'application/octet-stream' } });
@@ -136,6 +144,7 @@ async function load(c) {
   processor = await T.AutoProcessor.from_pretrained(c.model, { progress_callback: onProgress });
   model = await T.WhisperForConditionalGeneration.from_pretrained(c.model, { device: c.device, dtype: c.dtype, use_external_data_format: !!c.ext, progress_callback: onProgress });
   const loadMs = performance.now() - t0;
+  try { makeProbe(); } catch (e) { Probe = null; }
   // 용어 힌트: 안내문과 현장 용어를 '앞선 문맥'으로 넣어 모델이 그 낱말을 우선 알아듣게 한다.
   const g = model.generation_config;
   sotId = g.decoder_start_token_id;
@@ -192,6 +201,22 @@ setInterval(() => {
 }, 2000);
 const watch = (sec) => { watchLeft = sec; };
 
+// ---- 확신도: 받아쓴 낱말마다 모델이 얼마나 확신했는지(평균 로그확률) 잰다. 아주 낮으면 소음을 듣고 지어낸 글일 가능성이 높다. ----
+let Probe = null, probeSum = 0, probeN = 0;
+function makeProbe() {
+  Probe = class extends T.LogitsProcessor {
+    _call(input_ids, logits) {
+      const d = logits[0].data;   // 음성인식은 한 번에 한 문장만 처리한다
+      let max = -Infinity;
+      for (let i = 0; i < d.length; i++) if (d[i] > max) max = d[i];
+      let s = 0;
+      for (let i = 0; i < d.length; i++) s += Math.exp(d[i] - max);
+      if (s > 0 && Number.isFinite(s)) { probeSum -= Math.log(s); probeN++; }   // 고른 낱말(값이 가장 큰 것)의 로그확률
+      return logits;
+    }
+  };
+}
+
 let last = {};   // 직전 처리의 세부 시간(점검용)
 async function run(audio) {
   const ta = performance.now();
@@ -201,13 +226,16 @@ async function run(audio) {
   const cap = Math.max(24, Math.min(cfg.maxNewTokens || 200, Math.round(20 + audio.length / 16000 * 10)));
   const opt = { inputs: feats.input_features, max_new_tokens: cap, no_repeat_ngram_size: 4 };
   if (initIds) opt.decoder_input_ids = initIds; else Object.assign(opt, { language: 'ko', task: 'transcribe', return_timestamps: false });
+  probeSum = 0; probeN = 0;
+  if (Probe) { const lp = new T.LogitsProcessorList(); lp.push(new Probe()); opt.logits_processor = lp; }
   const out = await model.generate(opt);
   const seq = out.sequences || out;
   let ids = Array.from(seq[0].tolist ? seq[0].tolist() : seq[0]).map(Number);
   const k = ids.lastIndexOf(sotId);
   if (k >= 0) ids = ids.slice(k);
-  last = { featMs: Math.round(tb - ta), genMs: Math.round(performance.now() - tb), tokens: ids.length };
-  return tokenizer.decode(ids, { skip_special_tokens: true }).trim();
+  last = { featMs: Math.round(tb - ta), genMs: Math.round(performance.now() - tb), tokens: ids.length, lp: probeN ? Math.round(probeSum / probeN * 100) / 100 : null };
+  // 토막의 끝에서 글자가 다 완성되지 못하면 깨진 글자 표시(�)가 섭여 나온다. 지운다.
+  return tokenizer.decode(ids, { skip_special_tokens: true }).replace(/\uFFFD+/g, '').trim();
 }
 
 let asrErrors = 0;
@@ -219,7 +247,9 @@ async function transcribe(m) {
     watch(0);
     asrErrors = 0;
     const ms = Math.round(performance.now() - t0);
-    if (isNoise(raw)) { post({ t: 'drop', id: m.id, ms, raw, dbg: last }); return; }
+    // 소음을 듣고 지어낸 글(상투 문구, 또는 확신도가 아주 낮은 결과)은 자막으로 내지 않는다.
+    const unsure = Number.isFinite(cfg.minLogprob) && last.lp !== null && last.lp < cfg.minLogprob;
+    if (isNoise(raw) || unsure) { post({ t: 'drop', id: m.id, ms, raw, why: unsure ? 'unsure' : 'noise', dbg: last }); return; }
     const text = applyRepl(raw);
     post({ t: 'final', id: m.id, text, raw, ms, sec: Math.round(m.pcm.length / 160) / 100, dbg: last });
     enqueueTr(m.id, text);
@@ -242,8 +272,41 @@ function looksLike(lang, s) {
   const all = (s.match(/\p{L}/gu) || []).length, hit = (s.match(re) || []).length;
   return all > 0 && hit / all >= 0.6;
 }
+// 바꾼 말의 끝 글자에 받침이 있는지에 따라 뒤따르는 조사를 맞춘다(예: 안전대를 → 안전 줄을, 2인 1조로 → 두 사람이 한 팀으로).
+// 조사가 틀리면 번역기가 낱말을 다르게 끊어 읽어 엉뚱하게 옮기는 일이 있다.
+const JOSA = [['을', '를'], ['은', '는'], ['이', '가'], ['과', '와'], ['으로', '로']];
+function fixJosa(word, rest) {
+  const c = word.charCodeAt(word.length - 1);
+  if (c < 0xAC00 || c > 0xD7A3) return rest;
+  const jong = (c - 0xAC00) % 28;
+  for (const [withB, noB] of JOSA) {
+    for (const j of [withB, noB]) {
+      if (rest.startsWith(j) && /^(\s|$|[.,!?])/.test(rest.slice(j.length))) {
+        const useB = withB === '으로' ? (jong !== 0 && jong !== 8) : jong !== 0;   // '로'는 ㄹ 받침 뒤에도 그대로 쓴다
+        return (useB ? withB : noB) + rest.slice(j.length);
+      }
+    }
+  }
+  return rest;
+}
 function simplify(text) {   // 현장 용어를 번역기가 알아듣는 쉬운 말로 바꾼다(번역 입력에만 적용, 화면의 한국어 자막은 그대로)
-  for (const [a, b] of easy) if (text.includes(a)) text = text.split(a).join(b);
+  for (const [a, b] of easy) {
+    if (!a || !text.includes(a)) continue;
+    let out = '', i = 0;
+    for (;;) {
+      const at = text.indexOf(a, i);
+      if (at < 0) { out += text.slice(i); break; }
+      const end = at + a.length, pc = at > 0 ? text.charCodeAt(at - 1) : 0;
+      // 두 글자 이하의 짧은 용어는 다른 낱말의 일부일 수 있다(예: '준비계획' 안의 '비계', '안전도' 안의 '전도'). 앞 글자가 한글이면 바꾸지 않는다.
+      if (a.length <= 2 && pc >= 0xAC00 && pc <= 0xD7A3) { out += text.slice(i, end); i = end; continue; }
+      out += text.slice(i, at) + b;
+      text = text.slice(0, end) + fixJosa(b, text.slice(end));   // 뒤따르는 조사를 바꾼 말에 맞춘다
+      i = end;
+    }
+    text = out;
+  }
+  // 아파트 동 번호(예: 16동)는 번역기가 층·구역 등으로 다르게 옮긴다. '16번 건물'로 바꿔 넣는다. (동안·동시 같은 다른 낱말은 제외)
+  text = text.replace(/(\d+)동으로/g, '$1번 건물로').replace(/(\d+)동(?!안|시|일|작|원|료|선|절|쪽|력|반|행|바리)/g, '$1번 건물');
   return text;
 }
 function sentences(text) {   // 문장 단위로 나눈다(문장부호 뒤에 빈칸이 있을 때)
@@ -290,7 +353,7 @@ async function loadTr(c) {
     post({ t: 'stage', phase: 'tr', msg: '번역 자가 점검 중…' });
     await trBatch('안전모를 착용하세요.', test.slice(0, 1));   // 첫 실행은 준비 작업이 섞여 느리다
     const t1 = performance.now();
-    const outs = await trBatch('작업 전에 안전모와 안전벨트를 착용하세요.', test);
+    const outs = await trBatch(simplify('작업 전에 안전모와 안전대를 착용하세요.'), test);
     res.ms = Math.round(performance.now() - t1);
     test.forEach((l, i) => { res.sample[l] = outs[i]; });
     const bad = test.filter((l, i) => !looksLike(l, outs[i]));
